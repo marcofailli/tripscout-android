@@ -49,6 +49,7 @@ String _hotelPayload({
   required List<int> end,
   required int nights,
   required int total,
+  String gcid = 'gcid:hostel',
 }) {
   final block = List<dynamic>.filled(12, null);
   block[1] = ['${total ~/ nights} €', null, 0.0, null, total ~/ nights];
@@ -57,6 +58,7 @@ String _hotelPayload({
   final record = List<dynamic>.filled(10, null);
   record[1] = name;
   record[6] = [null, null, block];
+  record[7] = gcid;
   return jsonEncode([
     ['wrb.fr', null, jsonEncode([[[record]]])]
   ]);
@@ -121,6 +123,67 @@ void main() {
     expect(pairs.length, 4);
     expect(pairs.first.$1.day, 1);
     expect(pairs.last.$1.day, greaterThan(14));
+  });
+
+  test('i filtri alloggio e budget agiscono prima della classifica', () async {
+    final engine = Engine(
+      airports: _table(),
+      get: (uri) async => _faresJson(),
+      post: (uri, body, headers) async {
+        if (body.contains('Prague')) {
+          // un appartamento a 200 EUR: fuori da un budget di 120
+          return _hotelPayload(
+              name: 'Prague Flat', start: [2026, 12, 11], end: [2026, 12, 14], nights: 3, total: 200);
+        }
+        return _hotelPayload(
+            name: 'Hostel PULSE', start: [2026, 12, 11], end: [2026, 12, 14], nights: 3, total: 60);
+      },
+      minInterval: Duration.zero,
+    );
+    final query = Query(
+      homeLabel: 'Prato',
+      lat: 43.8777,
+      lon: 11.0969,
+      destinations: const [
+        Destination(city: 'Budapest', airports: ['BUD'], country: 'HU', transfer: 7),
+        Destination(city: 'Prague', airports: ['PRG'], country: 'CZ', transfer: 5),
+      ],
+      windowStart: DateTime(2026, 12, 9),
+      windowEnd: DateTime(2026, 12, 16),
+      nightsMin: 3,
+      nightsMax: 3,
+      lodging: const {'hostel'},
+      budgetTotal: 150,
+      top: 5,
+    );
+    final result = await engine.search(query);
+    expect(result.options, isNotEmpty);
+    expect(result.options.every((o) => o.stayKind == 'hostel'), isTrue);
+    expect(result.options.every((o) => o.total <= 150), isTrue);
+    expect(result.options.any((o) => o.destination.city == 'Prague'), isFalse);
+  });
+
+  test('un blocco di Google viene riconosciuto e la ricerca si ferma', () async {
+    final engine = Engine(
+      airports: _table(),
+      get: (uri) async => _faresJson(),
+      post: (uri, body, headers) async => '<html>blocked</html>',
+      minInterval: Duration.zero,
+      googleInterval: Duration.zero,
+    );
+    final result = await engine.search(Query(
+      homeLabel: 'Prato',
+      lat: 43.8777,
+      lon: 11.0969,
+      destinations: const [Destination(city: 'Budapest', airports: ['BUD'])],
+      windowStart: DateTime(2026, 12, 9),
+      windowEnd: DateTime(2026, 12, 16),
+      nightsMin: 3,
+      nightsMax: 3,
+    ));
+    expect(result.options, isEmpty);
+    expect(result.stats.hotelBlocked, greaterThan(0));
+    expect(result.stats.errors.any((e) => e.contains('bloccato')), isTrue);
   });
 
   test('senza tariffe il motore lo dice, non inventa', () async {

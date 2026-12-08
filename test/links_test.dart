@@ -9,7 +9,7 @@ void main() {
     test('il volo porta rotta e date', () {
       final url = booking.flightLink('PSA', 'BUD', DateTime(2027, 1, 11), DateTime(2027, 1, 15));
       expect(url, startsWith('https://www.google.com/travel/flights?q='));
-      expect(Uri.decodeFull(url), contains('flights to BUD from PSA'));
+      expect(Uri.parse(url).queryParameters['q'], contains('flights to BUD from PSA'));
       expect(url, contains('2027-01-11'));
       expect(url, contains('2027-01-15'));
     });
@@ -33,8 +33,8 @@ void main() {
 
     test('i mezzi pubblici partono da casa e finiscono in aeroporto', () {
       final url = booking.groundLink('Agerola', 'NAP');
-      expect(Uri.decodeFull(url), contains('origin=Agerola'));
-      expect(Uri.decodeFull(url), contains('NAP airport'));
+      expect(Uri.parse(url).queryParameters['origin'], 'Agerola');
+      expect(Uri.parse(url).queryParameters['destination'], contains('NAP airport'));
       expect(url, contains('travelmode=transit'));
     });
   });
