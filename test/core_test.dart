@@ -1,0 +1,63 @@
+import 'dart:convert';
+import 'dart:io' show File, GZipCodec;
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tripscout_app/core/fares.dart';
+import 'package:tripscout_app/core/geo.dart';
+
+void main() {
+  group('aeroporti vicini', () {
+    test('da Prato il primo e Firenze, poi Pisa e Bologna', () {
+      final csv = [
+        'iata,name,city,country,lat,lon,type',
+        'FLR,Florence Airport,Firenze,IT,43.8089,11.2051,medium_airport',
+        'PSA,Pisa International,Pisa,IT,43.6839,10.3927,large_airport',
+        'BLQ,Bologna Marconi,Bologna,IT,44.5354,11.2887,large_airport',
+        'FCO,Leonardo da Vinci,Roma,IT,41.8003,12.2389,large_airport',
+      ].join('\n');
+      final table = AirportTable.fromGzipBytes(GZipCodec().encode(utf8.encode(csv)));
+      final found = table.nearest(43.8777, 11.0969);
+      expect(found.map((a) => a.airport.iata).toList(), ['FLR', 'PSA', 'BLQ']);
+    });
+
+    test('la stima sta nei valori scritti a mano', () {
+      final (firenze, _) = accessEstimate(25);
+      final (pisa, _) = accessEstimate(60);
+      final (bologna, _) = accessEstimate(90);
+      expect(firenze, closeTo(8.5, 0.2));
+      expect(pisa, closeTo(12.8, 4));
+      expect(bologna, closeTo(20.2, 0.2));
+    });
+
+    test('la tabella vera ha migliaia di aeroporti', () {
+      final bytes = File('assets/airports.csv.gz').readAsBytesSync();
+      final table = AirportTable.fromGzipBytes(bytes);
+      expect(table.airports.length, greaterThan(3000));
+      final tokyo = table.nearest(35.6762, 139.6503).map((a) => a.airport.iata).toSet();
+      expect(tokyo.intersection({'HND', 'NRT'}), isNotEmpty);
+    });
+  });
+
+  group('tariffe Ryanair', () {
+    test('il parser legge le tariffe vere salvate', () {
+      final body = File('test/fixtures/ryanair_psa.json').readAsStringSync();
+      final fares = RyanairFares.parse(body);
+      expect(fares.length, greaterThan(10));
+      expect(fares.every((f) => f.price > 0 && f.origin == 'PSA'), isTrue);
+      expect(fares.every((f) => f.destination.length == 3), isTrue);
+    });
+
+    test('andata e ritorno accoppiati solo dentro le notti chieste', () {
+      final out = DateTime(2026, 12, 11);
+      final fares = [
+        Fare(carrier: 'FR', origin: 'PSA', destination: 'CAG', departure: out, price: 18.0, currency: 'EUR'),
+        Fare(carrier: 'FR', origin: 'CAG', destination: 'PSA', departure: out.add(const Duration(days: 3)), price: 22.0, currency: 'EUR'),
+        Fare(carrier: 'FR', origin: 'CAG', destination: 'PSA', departure: out.add(const Duration(days: 9)), price: 9.0, currency: 'EUR'),
+      ];
+      final trips = RyanairFares.combine([fares.first], fares.skip(1).toList(), nightsMin: 2, nightsMax: 4);
+      expect(trips.length, 1);
+      expect(trips.first.nights, 3);
+      expect(trips.first.flightTotal, 40.0);
+    });
+  });
+}
