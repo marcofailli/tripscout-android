@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'fares.dart' show daysBetween;
+
 /// Prezzi di alloggio da Google Hotels via RPC `batchexecute` (id `AtySUc`).
 ///
 /// Nessuna chiave, nessun browser: un POST per citta' e finestra di date.
@@ -90,7 +92,7 @@ String _two(int value) => value.toString().padLeft(2, '0');
 String isoDate(DateTime day) => '${day.year}-${_two(day.month)}-${_two(day.day)}';
 
 List<dynamic> _dateSlot(DateTime checkIn, DateTime checkOut) {
-  final nights = checkOut.difference(checkIn).inDays;
+  final nights = daysBetween(checkIn, checkOut);
   return [
     null,
     [

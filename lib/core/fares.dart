@@ -1,5 +1,14 @@
 import 'dart:convert';
 
+/// Notti fra due date di calendario, **immune al cambio d'ora**: con
+/// `difference().inDays` un viaggio di 3 notti che attraversa l'ora legale
+/// risulta di 2 (23 ore) e la ricerca scarta la combinazione giusta.
+int daysBetween(DateTime from, DateTime to) {
+  final a = DateTime.utc(from.year, from.month, from.day);
+  final b = DateTime.utc(to.year, to.month, to.day);
+  return b.difference(a).inDays;
+}
+
 /// Una tariffa di sola andata letta da una compagnia.
 class Fare {
   const Fare({
@@ -52,7 +61,7 @@ class RoundTripFare {
   final double price;
   final String currency;
 
-  int get nights => ret.difference(depart).inDays;
+  int get nights => daysBetween(depart, ret);
 
   @override
   String toString() =>
@@ -203,7 +212,7 @@ class RyanairFares {
       for (final back in inbound) {
         if (back.origin != out.destination) continue;
         if (back.destination != out.origin) continue;
-        final nights = back.departure.difference(out.departure).inDays;
+        final nights = daysBetween(out.departure, back.departure);
         if (nights < nightsMin || nights > nightsMax) continue;
         trips.add(RoundTrip(out, back, nights));
       }

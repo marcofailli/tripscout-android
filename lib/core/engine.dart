@@ -190,6 +190,7 @@ class Engine {
     this.concurrency = 3,
     this.hotelConcurrency = 1,
     this.googleInterval = const Duration(milliseconds: 1200),
+    this.onProgress,
   })  : hotelCache = hotelCache ?? TtlCache<StaySearch>(const Duration(hours: 6)),
         fareCache = fareCache ?? TtlCache<List<RoundTripFare>>(const Duration(minutes: 30));
 
@@ -211,6 +212,9 @@ class Engine {
   /// Distanza minima fra due richieste a Google: sotto questa soglia Google
   /// comincia a rispondere con pagine da ~500 byte che non contengono nulla.
   final Duration googleInterval;
+
+  /// Avanzamento leggibile, per la UI: "rooms 3/10 · Budapest".
+  final void Function(String stage)? onProgress;
 
   final Map<String, DateTime> _lastByHost = {};
 
@@ -264,11 +268,13 @@ class Engine {
     }
     final originCodes = origins.map((o) => o.airport.iata).toList();
     stats.notes.add(
-      '${query.homeLabel} → ${origins.map((o) => "${o.airport.city} (${o.airport.iata}) ~${o.cost.toStringAsFixed(0)} ${query.lodging.contains("any") ? "" : ""}").join(", ")}',
+      '${query.homeLabel} → ${origins.map((o) => "${o.airport.city} (${o.airport.iata}) ~${o.cost.toStringAsFixed(0)}").join(", ")}',
     );
+    onProgress?.call('airports: ${originCodes.join(" · ")}');
 
     // 1. tariffe: una richiesta per aeroporto restituisce le combinazioni
     //    andata+ritorno (prezzo unico) per tutte le destinazioni raggiungibili.
+    onProgress?.call('low-cost fares over ${query.windowSlices} windows…');
     final tripsByOrigin = <String, List<RoundTripFare>>{};
     final slices = _windowSlices(query);
     for (final code in originCodes) {
@@ -339,6 +345,7 @@ class Engine {
       ];
     }
     stats.candidates = perCity.values.fold(0, (sum, list) => sum + list.length);
+    onProgress?.call('${stats.candidates} candidate trips across ${perCity.length} cities');
 
     // La shortlist non e' "i voli piu' economici in assoluto": un volo da 20 €
     // verso una citta' cara non deve mangiare il posto di uno da 40 € verso una
@@ -363,9 +370,12 @@ class Engine {
     //    vanno in parallelo (max `concurrency`) ma il limite di frequenza e'
     //    per host: Google non viene martellato, Ryanair nemmeno.
     final priced = <TripOption>[];
+    var done = 0;
     await forEachLimited(shortlist, hotelConcurrency, (candidate) async {
+      onProgress?.call('rooms ${done + 1}/${shortlist.length} · ${candidate.destination.city}');
       final option = await _priceCandidate(candidate, query, origins, stats);
       if (option != null) priced.add(option);
+      done++;
     });
     stats.priced = priced.length;
     priced.sort((a, b) => a.total.compareTo(b.total));
@@ -475,7 +485,7 @@ class Engine {
   /// Spezza la finestra in sotto-finestre contigue (l'ultima si sovrappone alla
   /// precedente, cosi' le date di confine non restano scoperte).
   static List<(DateTime, DateTime)> _windowSlices(Query query) {
-    final total = query.windowEnd.difference(query.windowStart).inDays;
+    final total = daysBetween(query.windowStart, query.windowEnd);
     final pieces = math.max(1, math.min(query.windowSlices, math.max(1, total ~/ 3)));
     if (pieces <= 1) return [(query.windowStart, query.windowEnd)];
     final span = total / pieces;
@@ -519,5 +529,5 @@ class _Candidate {
   double get flight => trip.price;
   DateTime get depart => trip.depart;
   DateTime get ret => trip.ret;
-  int get nights => trip.nights;
+  int get nights => daysBetween(depart, ret);
 }

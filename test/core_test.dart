@@ -38,6 +38,21 @@ void main() {
     });
   });
 
+  group('calendario', () {
+    test('le notti si contano sulle date, non sulle ore', () {
+      // Attraverso il cambio d'ora `difference().inDays` puo' dare 2 invece di 3:
+      // daysBetween normalizza a mezzanotte UTC prima di sottrarre.
+      final out = DateTime(2027, 3, 26, 23, 30);
+      final back = DateTime(2027, 3, 29, 0, 30);
+      expect(daysBetween(out, back), 3);
+      final trip = RoundTripFare(
+          origin: 'PSA', destination: 'BUD', depart: out, ret: back, price: 50, currency: 'EUR');
+      expect(trip.nights, 3);
+      expect(daysBetween(DateTime(2027, 1, 1), DateTime(2027, 1, 1)), 0);
+      expect(daysBetween(DateTime(2027, 1, 1), DateTime(2027, 1, 8)), 7);
+    });
+  });
+
   group('tariffe Ryanair', () {
     test('il parser legge le tariffe vere salvate', () {
       final body = File('test/fixtures/ryanair_psa.json').readAsStringSync();

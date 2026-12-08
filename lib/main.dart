@@ -165,6 +165,9 @@ class _SearchPageState extends State<SearchPage> {
         airports: _airports!,
         get: _get,
         post: _post,
+        onProgress: (stage) {
+          if (mounted) setState(() => _status = stage);
+        },
       );
       final budget = double.tryParse(_budget.text.replaceAll(',', '.'));
       final result = await engine.search(Query(
