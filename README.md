@@ -51,8 +51,16 @@ best: Budapest  2027-01-11 → 2027-01-15 (3 nights)  from BLQ
 - `tool/smoke.dart` — live end-to-end run
 - `test/` — 8 offline tests (airport table, fare parsing, engine with fakes)
 
+## The app
+
+`lib/main.dart` — one screen: type a town (geocoded on OpenStreetMap), pick the date
+window, a range of nights, lodging type, travellers and an optional all-in budget.
+Results are cards with the breakdown and the booking links (flight, stay portal,
+Google Hotels, getting to the airport, airport to town), red/black.
+
 ## Not done yet
 
-- the UI and the APK
-- a second carrier (Ryanair has no base at Florence, so FLR never has fares)
-- Nominatim geocoding in-app, so the departure can be any town, not just coordinates
+- a second carrier: Ryanair has no base at Florence, so FLR never has fares (the
+  trip still shows up via Pisa and Bologna)
+- the APK has not been installed on a phone yet
+- cache does not survive the app being closed
