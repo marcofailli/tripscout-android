@@ -4,13 +4,23 @@ import 'dart:io';
 import 'package:tripscout_app/core/engine.dart';
 import 'package:tripscout_app/core/geo.dart';
 import 'package:tripscout_app/core/hotels.dart';
+import 'package:tripscout_app/core/place.dart';
 
 Future<String> _get(Uri url) async {
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 20);
   try {
     final request = await client.getUrl(url);
-    request.headers.set('User-Agent', requestHeaders['User-Agent']!);
+    // Nominatim esige un UA che identifichi l'app; Google vuole un UA da browser.
+    request.headers.set(
+      'User-Agent',
+      url.host.contains('nominatim')
+          ? 'tripscout-android/0.1 (+https://github.com/marcofailli/tripscout-android)'
+          : requestHeaders['User-Agent']!,
+    );
     final response = await request.close();
+    if (response.statusCode >= 400) {
+      throw StateError('HTTP ${response.statusCode} da ${url.host}');
+    }
     return await response.transform(utf8.decoder).join();
   } finally {
     client.close(force: true);
@@ -31,9 +41,14 @@ Future<String> _post(Uri url, String body, Map<String, String> headers) async {
 }
 
 Future<void> main(List<String> args) async {
-  final home = args.isNotEmpty ? args[0] : 'Prato';
-  final homeLat = args.length > 2 ? double.parse(args[1]) : 43.8777;
-  final homeLon = args.length > 2 ? double.parse(args[2]) : 11.0969;
+  final homeLabel = args.isNotEmpty ? args.join(' ') : 'Prato';
+  final geocoder = Geocoder(_get);
+  final place = await geocoder.find(homeLabel);
+  if (place == null) {
+    print('non riesco a localizzare "$homeLabel"');
+    return;
+  }
+  print('partenza: $place');
 
   final table = AirportTable.fromGzipBytes(File('assets/airports.csv.gz').readAsBytesSync());
   final citiesJson = jsonDecode(File('assets/cities.json').readAsStringSync()) as List;
@@ -48,16 +63,15 @@ Future<void> main(List<String> args) async {
 
   final today = DateTime.now();
   final query = Query(
-    homeLabel: home,
-    lat: homeLat,
-    lon: homeLon,
+    homeLabel: place.label,
+    lat: place.lat,
+    lon: place.lon,
     destinations: destinations,
     windowStart: today.add(const Duration(days: 12)),
     windowEnd: today.add(const Duration(days: 40)),
     nightsMin: 2,
     nightsMax: 4,
-    datePairsPerCity: 2,
-    maxHotelLookups: 12,
+    maxHotelLookups: 10,
     top: 10,
   );
 
@@ -66,19 +80,15 @@ Future<void> main(List<String> args) async {
   final result = await engine.search(query);
   watch.stop();
 
-  print('aeroporti di partenza: ${result.origins.map((o) => "${o.airport.iata} ~${o.cost.toStringAsFixed(0)}€").join(", ")}');
   print('statistiche: ${jsonEncode(result.stats.toJson())}');
-  for (final note in result.stats.notes) {
-    print('nota: $note');
-  }
-  for (final error in result.stats.errors.take(4)) {
+  for (final error in result.stats.errors.take(3)) {
     print('errore: $error');
   }
-  print('--- ${result.options.length} opzioni in ${watch.elapsedMilliseconds / 1000}s ---');
+  print('--- ${result.options.length} opzioni in ${watch.elapsedMilliseconds ~/ 1000}s ---');
   for (final option in result.options) {
     print(option.toString());
   }
   if (result.options.isNotEmpty) {
-    print('scomposizione della migliore: ${result.options.first.breakdown}');
+    print('scomposizione: ${result.options.first.breakdown}');
   }
 }

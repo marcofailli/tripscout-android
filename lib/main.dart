@@ -1,122 +1,433 @@
-import 'package:flutter/material.dart';
+import 'dart:convert';
+import 'dart:io';
 
-void main() {
-  runApp(const MyApp());
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:url_launcher/url_launcher.dart';
+
+import 'core/engine.dart';
+import 'core/geo.dart';
+import 'core/hotels.dart';
+import 'core/links.dart' as booking;
+import 'core/place.dart';
+
+const Color _red = Color(0xFFE9484D);
+const Color _ink = Color(0xFF0E1218);
+const Color _panel = Color(0xFF161C25);
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const TripscoutApp());
 }
 
-class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+class TripscoutApp extends StatelessWidget {
+  const TripscoutApp({super.key});
 
-  // This widget is the root of your application.
   @override
   Widget build(BuildContext context) {
+    final scheme = ColorScheme.fromSeed(
+      seedColor: _red,
+      brightness: Brightness.dark,
+      surface: _ink,
+    );
     return MaterialApp(
-      title: 'Flutter Demo',
+      title: 'tripscout',
+      debugShowCheckedModeBanner: false,
       theme: ThemeData(
-        // This is the theme of your application.
-        //
-        // TRY THIS: Try running your application with "flutter run". You'll see
-        // the application has a purple toolbar. Then, without quitting the app,
-        // try changing the seedColor in the colorScheme below to Colors.green
-        // and then invoke "hot reload" (save your changes or press the "hot
-        // reload" button in a Flutter-supported IDE, or press "r" if you used
-        // the command line to start the app).
-        //
-        // Notice that the counter didn't reset back to zero; the application
-        // state is not lost during the reload. To reset the state, use hot
-        // restart instead.
-        //
-        // This works for code too, not just values: Most code changes can be
-        // tested with just a hot reload.
-        colorScheme: .fromSeed(seedColor: Colors.deepPurple),
+        useMaterial3: true,
+        colorScheme: scheme,
+        scaffoldBackgroundColor: _ink,
+        cardTheme: const CardThemeData(color: _panel, elevation: 0),
+        inputDecorationTheme: InputDecorationTheme(
+          filled: true,
+          fillColor: _panel,
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: _red, width: 1.4),
+          ),
+        ),
       ),
-      home: const MyHomePage(title: 'Flutter Demo Home Page'),
+      home: const SearchPage(),
     );
   }
 }
 
-class MyHomePage extends StatefulWidget {
-  const MyHomePage({super.key, required this.title});
-
-  // This widget is the home page of your application. It is stateful, meaning
-  // that it has a State object (defined below) that contains fields that affect
-  // how it looks.
-
-  // This class is the configuration for the state. It holds the values (in this
-  // case the title) provided by the parent (in this case the App widget) and
-  // used by the build method of the State. Fields in a Widget subclass are
-  // always marked "final".
-
-  final String title;
+class SearchPage extends StatefulWidget {
+  const SearchPage({super.key});
 
   @override
-  State<MyHomePage> createState() => _MyHomePageState();
+  State<SearchPage> createState() => _SearchPageState();
 }
 
-class _MyHomePageState extends State<MyHomePage> {
-  int _counter = 0;
+class _SearchPageState extends State<SearchPage> {
+  final _home = TextEditingController(text: 'Prato');
+  final _budget = TextEditingController();
+  RangeValues _nights = const RangeValues(2, 4);
+  late DateTime _from = DateTime.now().add(const Duration(days: 12));
+  late DateTime _to = DateTime.now().add(const Duration(days: 40));
+  final Set<String> _lodging = {'any'};
+  int _adults = 1;
+  bool _running = false;
+  String _status = '';
+  List<TripOption> _options = const [];
+  SearchStats? _stats;
+  String? _error;
 
-  void _incrementCounter() {
+  AirportTable? _airports;
+  List<Destination> _destinations = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAssets();
+  }
+
+  Future<void> _loadAssets() async {
+    final airportBytes = await rootBundle.load('assets/airports.csv.gz');
+    final citiesRaw = await rootBundle.loadString('assets/cities.json');
+    final rows = jsonDecode(citiesRaw) as List;
     setState(() {
-      // This call to setState tells the Flutter framework that something has
-      // changed in this State, which causes it to rerun the build method below
-      // so that the display can reflect the updated values. If we changed
-      // _counter without calling setState(), then the build method would not be
-      // called again, and so nothing would appear to happen.
-      _counter++;
+      _airports = AirportTable.fromGzipBytes(airportBytes.buffer.asUint8List());
+      _destinations = [
+        for (final row in rows)
+          Destination(
+            city: row['city'] as String,
+            airports: (row['airports'] as List).cast<String>(),
+            country: '${row['country']}',
+            transfer: (row['transfer'] as num).toDouble(),
+          )
+      ];
     });
+  }
+
+  Future<String> _get(Uri url) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 20);
+    try {
+      final request = await client.getUrl(url);
+      request.headers.set(
+        'User-Agent',
+        url.host.contains('nominatim')
+            ? 'tripscout-android/0.1 (+https://github.com/marcofailli/tripscout-android)'
+            : requestHeaders['User-Agent']!,
+      );
+      final response = await request.close();
+      if (response.statusCode >= 400) throw StateError('HTTP ${response.statusCode}');
+      return await response.transform(utf8.decoder).join();
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<String> _post(Uri url, String body, Map<String, String> headers) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 20);
+    try {
+      final request = await client.postUrl(url);
+      headers.forEach(request.headers.set);
+      request.add(utf8.encode(body));
+      final response = await request.close();
+      if (response.statusCode >= 400) throw StateError('HTTP ${response.statusCode}');
+      return await response.transform(utf8.decoder).join();
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<void> _run() async {
+    if (_airports == null) {
+      setState(() => _error = 'the airport table is still loading');
+      return;
+    }
+    final label = _home.text.trim();
+    if (label.isEmpty) {
+      setState(() => _error = 'write where you are leaving from');
+      return;
+    }
+    setState(() {
+      _running = true;
+      _error = null;
+      _status = 'looking up "$label" on the map…';
+      _options = const [];
+      _stats = null;
+    });
+    try {
+      final place = await Geocoder(_get).find(label);
+      if (place == null) {
+        setState(() {
+          _running = false;
+          _error = 'I cannot find "$label". Try "town, country".';
+        });
+        return;
+      }
+      setState(() => _status =
+          '${place.label}: finding airports, low-cost fares and rooms…');
+      final engine = Engine(
+        airports: _airports!,
+        get: _get,
+        post: _post,
+      );
+      final budget = double.tryParse(_budget.text.replaceAll(',', '.'));
+      final result = await engine.search(Query(
+        homeLabel: place.label,
+        lat: place.lat,
+        lon: place.lon,
+        destinations: _destinations,
+        windowStart: _from,
+        windowEnd: _to,
+        nightsMin: _nights.start.round(),
+        nightsMax: _nights.end.round(),
+        lodging: _lodging,
+        adults: _adults,
+        budgetTotal: (budget != null && budget > 0) ? budget : null,
+        maxHotelLookups: 10,
+        top: 12,
+      ));
+      setState(() {
+        _options = result.options;
+        _stats = result.stats;
+        _status = '';
+        _running = false;
+        _error = _options.isEmpty
+            ? (result.stats.notes.isEmpty
+                ? 'nothing came back for those dates'
+                : result.stats.notes.last)
+            : null;
+      });
+    } catch (error) {
+      setState(() {
+        _running = false;
+        _status = '';
+        _error = 'search failed: $error';
+      });
+    }
+  }
+
+  Future<void> _open(String url) async {
+    final uri = Uri.parse(url);
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 
   @override
   Widget build(BuildContext context) {
-    // This method is rerun every time setState is called, for instance as done
-    // by the _incrementCounter method above.
-    //
-    // The Flutter framework has been optimized to make rerunning build methods
-    // fast, so that you can just rebuild anything that needs updating rather
-    // than having to individually change instances of widgets.
     return Scaffold(
       appBar: AppBar(
-        // TRY THIS: Try changing the color here to a specific color (to
-        // Colors.amber, perhaps?) and trigger a hot reload to see the AppBar
-        // change color while the other colors stay the same.
-        backgroundColor: Theme.of(context).colorScheme.inversePrimary,
-        // Here we take the value from the MyHomePage object that was created by
-        // the App.build method, and use it to set our appbar title.
-        title: Text(widget.title),
-      ),
-      body: Center(
-        // Center is a layout widget. It takes a single child and positions it
-        // in the middle of the parent.
-        child: Column(
-          // Column is also a layout widget. It takes a list of children and
-          // arranges them vertically. By default, it sizes itself to fit its
-          // children horizontally, and tries to be as tall as its parent.
-          //
-          // Column has various properties to control how it sizes itself and
-          // how it positions its children. Here we use mainAxisAlignment to
-          // center the children vertically; the main axis here is the vertical
-          // axis because Columns are vertical (the cross axis would be
-          // horizontal).
-          //
-          // TRY THIS: Invoke "debug painting" (choose the "Toggle Debug Paint"
-          // action in the IDE, or press "p" in the console), to see the
-          // wireframe for each widget.
-          mainAxisAlignment: .center,
+        backgroundColor: _ink,
+        title: Row(
           children: [
-            const Text('You have pushed the button this many times:'),
+            Container(width: 4, height: 22, color: _red),
+            const SizedBox(width: 10),
+            const Text('tripscout', style: TextStyle(fontWeight: FontWeight.w700, letterSpacing: -0.5)),
+          ],
+        ),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 14),
+            child: Center(
+              child: Text('flight + bed + getting there',
+                  style: TextStyle(fontSize: 11, color: Colors.white.withValues(alpha: 0.55))),
+            ),
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),
+        children: [
+          _section('leaving from', 'any town on earth — the airports near it are looked up'),
+          TextField(controller: _home, textInputAction: TextInputAction.done),
+          const SizedBox(height: 14),
+          _section('when', '${_short(_from)} → ${_short(_to)} · ${_nights.start.round()}–${_nights.end.round()} nights'),
+          Row(children: [
+            Expanded(child: _dateButton(_from, (picked) => setState(() => _from = picked))),
+            const SizedBox(width: 10),
+            Expanded(child: _dateButton(_to, (picked) => setState(() => _to = picked))),
+          ]),
+          RangeSlider(
+            values: _nights,
+            min: 1,
+            max: 7,
+            divisions: 6,
+            labels: RangeLabels('${_nights.start.round()}', '${_nights.end.round()}'),
+            onChanged: (values) => setState(() => _nights = values),
+          ),
+          _section('sleep in', 'any of these'),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final kind in const ['any', 'hostel', 'hotel', 'apartment'])
+                FilterChip(
+                  label: Text(kind),
+                  selected: _lodging.contains(kind),
+                  onSelected: (_) => setState(() {
+                    if (kind == 'any') {
+                      _lodging
+                        ..clear()
+                        ..add('any');
+                    } else {
+                      _lodging.remove('any');
+                      _lodging.contains(kind) ? _lodging.remove(kind) : _lodging.add(kind);
+                      if (_lodging.isEmpty) _lodging.add('any');
+                    }
+                  }),
+                ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Row(children: [
+            Expanded(
+              child: TextField(
+                controller: _budget,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'budget, all in (optional)'),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: DropdownButtonFormField<int>(
+                initialValue: _adults,
+                decoration: const InputDecoration(labelText: 'travellers'),
+                items: [for (var i = 1; i <= 4; i++) DropdownMenuItem(value: i, child: Text('$i'))],
+                onChanged: (value) => setState(() => _adults = value ?? 1),
+              ),
+            ),
+          ]),
+          const SizedBox(height: 16),
+          FilledButton(
+            onPressed: _running ? null : _run,
+            style: FilledButton.styleFrom(backgroundColor: _red, minimumSize: const Size.fromHeight(46)),
+            child: Text(_running ? 'searching…' : 'find the trip'),
+          ),
+          if (_status.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Row(children: [
+                const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+                const SizedBox(width: 10),
+                Expanded(child: Text(_status, style: TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: 0.6)))),
+              ]),
+            ),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: _panel, borderRadius: BorderRadius.circular(10)),
+                child: Text(_error!, style: const TextStyle(fontSize: 12)),
+              ),
+            ),
+          if (_stats != null) _statsLine(_stats!),
+          for (final option in _options) _optionCard(option),
+        ],
+      ),
+    );
+  }
+
+  Widget _section(String title, String hint) => Padding(
+        padding: const EdgeInsets.only(top: 6, bottom: 6),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(title.toUpperCase(),
+                style: TextStyle(fontSize: 11, letterSpacing: 1.1, color: Colors.white.withValues(alpha: 0.45))),
+            Flexible(
+              child: Text(hint,
+                  textAlign: TextAlign.right,
+                  style: TextStyle(fontSize: 11, color: Colors.white.withValues(alpha: 0.35))),
+            ),
+          ],
+        ),
+      );
+
+  Widget _dateButton(DateTime value, void Function(DateTime) onPicked) => OutlinedButton(
+        onPressed: () async {
+          final picked = await showDatePicker(
+            context: context,
+            initialDate: value,
+            firstDate: DateTime.now(),
+            lastDate: DateTime.now().add(const Duration(days: 400)),
+          );
+          if (picked != null) onPicked(picked);
+        },
+        child: Text(_short(value)),
+      );
+
+  Widget _statsLine(SearchStats stats) => Padding(
+        padding: const EdgeInsets.only(top: 10, bottom: 4),
+        child: Text(
+          '${stats.candidates} candidates · ${stats.fareRequests} fare calls · '
+          '${stats.hotelRequests} hotel calls · ${stats.cacheHits} cached · '
+          '${(stats.elapsed.inMilliseconds / 1000).toStringAsFixed(0)} s'
+          '${stats.hotelBlocked > 0 ? " · Google throttled ${stats.hotelBlocked}x" : ""}',
+          style: TextStyle(fontSize: 11, color: Colors.white.withValues(alpha: 0.4)),
+        ),
+      );
+
+  Widget _optionCard(TripOption option) {
+    final portal = booking.stayPortal(option.stayKind, option.stayName, option.destination.city,
+        option.depart, option.ret, _adults);
+    return Card(
+      margin: const EdgeInsets.only(top: 10),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: _red.withValues(alpha: 0.5)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(option.destination.city,
+                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                ),
+                Text('${option.total.toStringAsFixed(0)} €',
+                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+              ],
+            ),
+            Text('${option.dates} · from ${option.originAirport}',
+                style: TextStyle(fontSize: 11, color: Colors.white.withValues(alpha: 0.55))),
+            const SizedBox(height: 8),
             Text(
-              '$_counter',
-              style: Theme.of(context).textTheme.headlineMedium,
+              '${option.flight.toStringAsFixed(0)} € flight + ${option.stay.toStringAsFixed(0)} € stay '
+              '(${option.stayName}) + ${option.access.toStringAsFixed(0)} € getting there '
+              '+ ${option.transfer.toStringAsFixed(0)} € airport↔town',
+              style: TextStyle(fontSize: 11.5, color: Colors.white.withValues(alpha: 0.75)),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                _linkChip('flight', booking.flightLink(
+                    option.originAirport, option.destination.airports.first, option.depart, option.ret)),
+                _linkChip(portal.label, portal.url),
+                _linkChip('google hotels', booking.googleHotelsLink(option.stayName, option.destination.city)),
+                _linkChip('to the airport', booking.groundLink(_home.text.trim(), option.originAirport)),
+                _linkChip('airport → town', booking.transferLink(option.originAirport, option.destination.city)),
+              ],
             ),
           ],
         ),
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _incrementCounter,
-        tooltip: 'Increment',
-        child: const Icon(Icons.add),
-      ),
     );
+  }
+
+  Widget _linkChip(String label, String url) => InkWell(
+        onTap: () => _open(url),
+        borderRadius: BorderRadius.circular(20),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: _red.withValues(alpha: 0.6)),
+          ),
+          child: Text(label, style: const TextStyle(fontSize: 11, color: _red, fontWeight: FontWeight.w600)),
+        ),
+      );
+
+  static String _short(DateTime day) {
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return '${day.day} ${months[day.month - 1]}';
   }
 }

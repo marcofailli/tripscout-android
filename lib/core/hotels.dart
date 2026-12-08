@@ -170,7 +170,7 @@ List<dynamic> wrbPayloads(String text) {
     } catch (_) {
       continue;
     }
-    final rows = (obj is List && obj.isNotEmpty && obj.first is List) ? obj as List : [obj];
+    final rows = (obj is List && obj.isNotEmpty && obj.first is List) ? obj : [obj];
     for (final row in rows) {
       if (row is List && row.length >= 3 && row[0] == 'wrb.fr' && row[2] is String) {
         try {

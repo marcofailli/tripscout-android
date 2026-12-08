@@ -87,6 +87,7 @@ class Query {
     this.maxHotelLookups = 14,
     this.top = 10,
     this.datePairsPerCity = 2,
+    this.windowSlices = 3,
   });
 
   final String homeLabel;
@@ -105,6 +106,11 @@ class Query {
   final int maxHotelLookups;
   final int top;
   final int datePairsPerCity;
+
+  /// La finestra viene spezzata in piu' sotto-finestre: l'endpoint round-trip
+  /// restituisce una sola combinazione "migliore" per destinazione, quindi
+  /// guardare tre pezzi della finestra fa emergere date diverse.
+  final int windowSlices;
 }
 
 class SearchStats {
@@ -206,7 +212,6 @@ class Engine {
   /// comincia a rispondere con pagine da ~500 byte che non contengono nulla.
   final Duration googleInterval;
 
-  DateTime _lastCall = DateTime.fromMillisecondsSinceEpoch(0);
   final Map<String, DateTime> _lastByHost = {};
 
   /// Retry con backoff e limite di frequenza **per host**: Google e Ryanair non
@@ -220,7 +225,6 @@ class Engine {
         final wait = spacing - DateTime.now().difference(last);
         if (wait > Duration.zero) await Future<void>.delayed(wait);
         _lastByHost[host] = DateTime.now();
-        _lastCall = DateTime.now();
         return await action().timeout(timeout);
       } catch (error) {
         if (attempt == retries) rethrow;
@@ -266,9 +270,10 @@ class Engine {
     // 1. tariffe: una richiesta per aeroporto restituisce le combinazioni
     //    andata+ritorno (prezzo unico) per tutte le destinazioni raggiungibili.
     final tripsByOrigin = <String, List<RoundTripFare>>{};
+    final slices = _windowSlices(query);
     for (final code in originCodes) {
-      final cacheKey =
-          'rt:$code:${isoDate(query.windowStart)}:${isoDate(query.windowEnd)}:${query.nightsMin}:${query.nightsMax}';
+      final cacheKey = 'rt:$code:${isoDate(query.windowStart)}:${isoDate(query.windowEnd)}:'
+          '${query.nightsMin}:${query.nightsMax}:${slices.length}';
       final cached = fareCache.get(cacheKey);
       if (cached != null) {
         tripsByOrigin[code] = cached;
@@ -277,17 +282,26 @@ class Engine {
       }
       try {
         final client = RyanairFares((uri) => _guarded(() => get(uri), stats, host: 'ryanair'));
-        final trips = await client.roundTrips(
-          code,
-          query.windowStart,
-          query.windowEnd,
-          query.windowStart,
-          query.windowEnd,
-          nightsMin: query.nightsMin,
-          nightsMax: query.nightsMax,
-        );
+        final collected = <String, RoundTripFare>{};
+        for (final slice in slices) {
+          final trips = await client.roundTrips(
+            code,
+            slice.$1,
+            slice.$2,
+            slice.$1,
+            slice.$2,
+            nightsMin: query.nightsMin,
+            nightsMax: query.nightsMax,
+          );
+          stats.fareRequests++;
+          for (final trip in trips) {
+            final key = '${trip.destination}:${isoDate(trip.depart)}:${isoDate(trip.ret)}';
+            final current = collected[key];
+            if (current == null || trip.price < current.price) collected[key] = trip;
+          }
+        }
+        final trips = collected.values.toList()..sort((a, b) => a.price.compareTo(b.price));
         fareCache.put(cacheKey, trips);
-        stats.fareRequests++;
         tripsByOrigin[code] = trips;
       } catch (error) {
         stats.errors.add('fares $code: $error');
@@ -311,7 +325,7 @@ class Engine {
         if (current == null || trip.price < current.price) cheapest[key] = trip;
       }
     }
-    final candidates = <_Candidate>[];
+    final perCity = <String, List<_Candidate>>{};
     for (final destination in query.destinations) {
       final options = cheapest.values
           .where((trip) =>
@@ -320,20 +334,31 @@ class Engine {
           .toList()
         ..sort((a, b) => a.price.compareTo(b.price));
       if (options.isEmpty) continue;
-      for (final trip in options.take(math.max(1, query.datePairsPerCity))) {
-        candidates.add(_Candidate(destination, trip));
-      }
+      perCity[destination.city] = [
+        for (final trip in options.take(math.max(1, query.datePairsPerCity))) _Candidate(destination, trip)
+      ];
     }
-    candidates.sort((a, b) => a.flight.compareTo(b.flight));
-    stats.candidates = candidates.length;
+    stats.candidates = perCity.values.fold(0, (sum, list) => sum + list.length);
+
+    // La shortlist non e' "i voli piu' economici in assoluto": un volo da 20 €
+    // verso una citta' cara non deve mangiare il posto di uno da 40 € verso una
+    // citta' economica. Prima entra il migliore di ogni citta', poi si riempie.
+    final bestPerCity = [for (final list in perCity.values) list.first]
+      ..sort((a, b) => a.flight.compareTo(b.flight));
+    final shortlist = bestPerCity.take(query.maxHotelLookups).toList();
+    if (shortlist.length < query.maxHotelLookups) {
+      final rest = perCity.values.expand((list) => list.skip(1)).toList()
+        ..sort((a, b) => a.flight.compareTo(b.flight));
+      shortlist.addAll(rest.take(query.maxHotelLookups - shortlist.length));
+    }
+    final candidates = perCity.values.expand((list) => list).toList()
+      ..sort((a, b) => a.flight.compareTo(b.flight));
     if (candidates.isEmpty) {
       stats.notes.add('no low-cost fare connects ${originCodes.join("/")} to the chosen cities in that window');
       stats.elapsed = watch.elapsed;
       return SearchResult(const [], origins, stats);
     }
     candidates.sort((a, b) => a.flight.compareTo(b.flight));
-    final shortlist = candidates.take(math.max(1, query.maxHotelLookups)).toList();
-
     // 3. hotel solo per le candidate migliori, con le date esatte. Le richieste
     //    vanno in parallelo (max `concurrency`) ma il limite di frequenza e'
     //    per host: Google non viene martellato, Ryanair nemmeno.
@@ -445,6 +470,24 @@ class Engine {
       if (origin.airport.iata == airport) return origin.airport.city;
     }
     return origins.first.airport.city;
+  }
+
+  /// Spezza la finestra in sotto-finestre contigue (l'ultima si sovrappone alla
+  /// precedente, cosi' le date di confine non restano scoperte).
+  static List<(DateTime, DateTime)> _windowSlices(Query query) {
+    final total = query.windowEnd.difference(query.windowStart).inDays;
+    final pieces = math.max(1, math.min(query.windowSlices, math.max(1, total ~/ 3)));
+    if (pieces <= 1) return [(query.windowStart, query.windowEnd)];
+    final span = total / pieces;
+    final slices = <(DateTime, DateTime)>[];
+    for (var index = 0; index < pieces; index++) {
+      final from = query.windowStart.add(Duration(days: (index * span).floor()));
+      final to = index == pieces - 1
+          ? query.windowEnd
+          : query.windowStart.add(Duration(days: ((index + 1) * span).ceil() + 1));
+      slices.add((from, to.isAfter(query.windowEnd) ? query.windowEnd : to));
+    }
+    return slices;
   }
 
   /// Coppie di date campionate su tutta la finestra: prendere le prime
