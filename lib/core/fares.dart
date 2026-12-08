@@ -34,9 +34,36 @@ class RoundTrip {
   String get destination => out.destination;
 }
 
+/// Un viaggio andata+ritorno venduto a prezzo unico (Ryanair `roundTripFares`).
+class RoundTripFare {
+  const RoundTripFare({
+    required this.origin,
+    required this.destination,
+    required this.depart,
+    required this.ret,
+    required this.price,
+    required this.currency,
+  });
+
+  final String origin;
+  final String destination;
+  final DateTime depart;
+  final DateTime ret;
+  final double price;
+  final String currency;
+
+  int get nights => ret.difference(depart).inDays;
+
+  @override
+  String toString() =>
+      '$origin->$destination ${depart.toIso8601String().substring(0, 10)}→${ret.toIso8601String().substring(0, 10)} $price $currency';
+}
+
 /// Ryanair espone le tariffe minime per giorno senza chiave ne' account.
-/// Endpoint pubblico usato anche dal loro sito: una richiesta copre tutte le
-/// destinazioni raggiungibili da un aeroporto in una finestra di date.
+/// Due endpoint utili:
+///  - `oneWayFares`: una tariffa per destinazione nella finestra (sola andata)
+///  - `roundTripFares`: andata + ritorno con prezzo unico, filtrabile per durata
+///    del soggiorno: e' quello che serve per confrontare viaggi completi.
 class RyanairFares {
   RyanairFares(this._get);
 
@@ -55,10 +82,83 @@ class RyanairFares {
         },
       );
 
+  Uri roundTripEndpoint(
+    String origin,
+    DateTime outFrom,
+    DateTime outTo,
+    DateTime inFrom,
+    DateTime inTo, {
+    int nightsMin = 2,
+    int nightsMax = 4,
+    String currency = 'EUR',
+  }) =>
+      Uri.https('services-api.ryanair.com', '/farfnd/v4/roundTripFares', {
+        'departureAirportIataCode': origin,
+        'outboundDepartureDateFrom': _iso(outFrom),
+        'outboundDepartureDateTo': _iso(outTo),
+        'inboundDepartureDateFrom': _iso(inFrom),
+        'inboundDepartureDateTo': _iso(inTo),
+        'durationFrom': '$nightsMin',
+        'durationTo': '$nightsMax',
+        'currency': currency,
+        'market': 'it-IT',
+      });
+
   Future<List<Fare>> oneWay(String origin, DateTime from, DateTime to,
       {String currency = 'EUR'}) async {
     final body = await _get(endpoint(origin, from, to, currency: currency));
     return parse(body, currency: currency);
+  }
+
+  Future<List<RoundTripFare>> roundTrips(
+    String origin,
+    DateTime outFrom,
+    DateTime outTo,
+    DateTime inFrom,
+    DateTime inTo, {
+    int nightsMin = 2,
+    int nightsMax = 4,
+    String currency = 'EUR',
+  }) async {
+    final body = await _get(roundTripEndpoint(origin, outFrom, outTo, inFrom, inTo,
+        nightsMin: nightsMin, nightsMax: nightsMax, currency: currency));
+    return parseRoundTrips(body, currency: currency);
+  }
+
+  /// Andata+ritorno da una risposta `roundTripFares`.
+  static List<RoundTripFare> parseRoundTrips(String body, {String currency = 'EUR'}) {
+    final data = jsonDecode(body);
+    final trips = <RoundTripFare>[];
+    if (data is! Map || data['fares'] is! List) return trips;
+    for (final item in data['fares'] as List) {
+      if (item is! Map) continue;
+      final outbound = item['outbound'];
+      final inbound = item['inbound'];
+      if (outbound is! Map || inbound is! Map) continue;
+      final start = outbound['departureAirport'];
+      final landing = outbound['arrivalAirport'];
+      final backFrom = inbound['departureAirport'];
+      final backTo = inbound['arrivalAirport'];
+      final outDate = outbound['departureDate'];
+      final inDate = inbound['departureDate'];
+      if (start is! Map || landing is! Map || backFrom is! Map || backTo is! Map) continue;
+      if (outDate is! String || inDate is! String) continue;
+      final summary = item['summary'];
+      final price = summary is Map && summary['price'] is Map
+          ? (summary['price'] as Map)['value']
+          : (outbound['price'] is Map ? (outbound['price'] as Map)['value'] : null);
+      if (price is! num || price <= 0) continue;
+      trips.add(RoundTripFare(
+        origin: '${start['iataCode']}',
+        destination: '${landing['iataCode']}',
+        depart: DateTime.parse(outDate),
+        ret: DateTime.parse(inDate),
+        price: price.toDouble(),
+        currency: '${summary is Map && summary['price'] is Map ? (summary['price'] as Map)['currencyCode'] ?? currency : currency}',
+      ));
+    }
+    trips.sort((a, b) => a.price.compareTo(b.price));
+    return trips;
   }
 
   /// Parser separato dalla rete: e' la parte che va provata.

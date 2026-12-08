@@ -1,0 +1,144 @@
+import 'dart:convert';
+import 'dart:io' show GZipCodec;
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tripscout_app/core/engine.dart';
+import 'package:tripscout_app/core/geo.dart';
+
+AirportTable _table() {
+  final csv = [
+    'iata,name,city,country,lat,lon,type',
+    'FLR,Florence,Firenze,IT,43.8089,11.2051,medium_airport',
+    'PSA,Pisa,Pisa,IT,43.6839,10.3927,large_airport',
+    'BUD,Budapest,Budapest,HU,47.4369,19.2556,large_airport',
+    'PRG,Prague,Prague,CZ,50.1008,14.2600,large_airport',
+  ].join('\n');
+  return AirportTable.fromGzipBytes(GZipCodec().encode(utf8.encode(csv)));
+}
+
+String _faresJson({String origin = 'PSA'}) {
+  // Formato `roundTripFares`: andata, ritorno e prezzo unico del viaggio.
+  Map<String, dynamic> trip(String to, String depart, String ret, double price) => {
+        'outbound': {
+          'departureAirport': {'iataCode': origin},
+          'arrivalAirport': {'iataCode': to},
+          'departureDate': '${depart}T07:10:00',
+          'price': {'value': price / 2, 'currencyCode': 'EUR'},
+        },
+        'inbound': {
+          'departureAirport': {'iataCode': to},
+          'arrivalAirport': {'iataCode': origin},
+          'departureDate': '${ret}T19:40:00',
+          'price': {'value': price / 2, 'currencyCode': 'EUR'},
+        },
+        'summary': {
+          'price': {'value': price, 'currencyCode': 'EUR'},
+        },
+      };
+  return jsonEncode({
+    'fares': [
+      trip('BUD', '2026-12-11', '2026-12-14', 45.0),
+      trip('PRG', '2026-12-11', '2026-12-14', 65.0),
+    ]
+  });
+}
+
+String _hotelPayload({
+  required String name,
+  required List<int> start,
+  required List<int> end,
+  required int nights,
+  required int total,
+}) {
+  final block = List<dynamic>.filled(12, null);
+  block[1] = ['${total ~/ nights} €', null, 0.0, null, total ~/ nights];
+  block[8] = [start, end, nights, null, 0];
+  block[9] = ['$total €'];
+  final record = List<dynamic>.filled(10, null);
+  record[1] = name;
+  record[6] = [null, null, block];
+  return jsonEncode([
+    ['wrb.fr', null, jsonEncode([[[record]]])]
+  ]);
+}
+
+void main() {
+  test('il motore combina volo + hotel + trasferimenti e scarta date sbagliate', () async {
+    final engine = Engine(
+      airports: _table(),
+      get: (uri) async => _faresJson(),
+      post: (uri, body, headers) async {
+        final city = body.contains('Prague') ? 'Prague' : 'Budapest';
+        if (city == 'Prague') {
+          // Google risponde con altre date: va scartato
+          return _hotelPayload(
+              name: 'Prague Fallback', start: [2026, 12, 20], end: [2026, 12, 22], nights: 2, total: 90);
+        }
+        return _hotelPayload(
+            name: 'Hostel PULSE', start: [2026, 12, 11], end: [2026, 12, 14], nights: 3, total: 150);
+      },
+      minInterval: Duration.zero,
+    );
+
+    final result = await engine.search(Query(
+      homeLabel: 'Prato',
+      lat: 43.8777,
+      lon: 11.0969,
+      destinations: const [
+        Destination(city: 'Budapest', airports: ['BUD'], country: 'HU', transfer: 7),
+        Destination(city: 'Prague', airports: ['PRG'], country: 'CZ', transfer: 5),
+      ],
+      windowStart: DateTime(2026, 12, 9),
+      windowEnd: DateTime(2026, 12, 16),
+      nightsMin: 3,
+      nightsMax: 3,
+      top: 5,
+    ));
+
+    expect(result.stats.hotelDroppedOtherDates, greaterThan(0), reason: 'Prague ha citato altre date');
+    expect(result.options, isNotEmpty);
+    final best = result.options.first;
+    expect(best.destination.city, 'Budapest');
+    expect(best.stayName, 'Hostel PULSE');
+    expect(best.flight, 45.0); // 20 andata + 25 ritorno
+    expect(best.stay, 150.0);
+    expect(best.total, closeTo(45 + 150 + best.access + 7, 0.01));
+    expect(best.dates.contains('3 nights'), isTrue);
+  });
+
+  test('le coppie di date si distribuiscono su tutta la finestra', () {
+    final query = Query(
+      homeLabel: 'Prato',
+      lat: 43.8,
+      lon: 11.1,
+      destinations: const [],
+      windowStart: DateTime(2026, 12, 1),
+      windowEnd: DateTime(2026, 12, 21),
+      nightsMin: 2,
+      nightsMax: 2,
+    );
+    final pairs = Engine.sampleDatePairs(query, 4);
+    expect(pairs.length, 4);
+    expect(pairs.first.$1.day, 1);
+    expect(pairs.last.$1.day, greaterThan(14));
+  });
+
+  test('senza tariffe il motore lo dice, non inventa', () async {
+    final engine = Engine(
+      airports: _table(),
+      get: (uri) async => jsonEncode({'fares': []}),
+      post: (uri, body, headers) async => 'unexpected',
+      minInterval: Duration.zero,
+    );
+    final result = await engine.search(Query(
+      homeLabel: 'Prato',
+      lat: 43.8777,
+      lon: 11.0969,
+      destinations: const [Destination(city: 'Budapest', airports: ['BUD'])],
+      windowStart: DateTime(2026, 12, 9),
+      windowEnd: DateTime(2026, 12, 16),
+    ));
+    expect(result.options, isEmpty);
+    expect(result.stats.notes.any((n) => n.contains('no low-cost fare')), isTrue);
+  });
+}

@@ -1,0 +1,480 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'fares.dart';
+import 'geo.dart';
+import 'hotels.dart';
+
+/// Una citta' candidata, con gli aeroporti che la servono.
+class Destination {
+  const Destination({
+    required this.city,
+    required this.airports,
+    this.country = '',
+    this.transfer = 0,
+  });
+
+  final String city;
+  final List<String> airports;
+  final String country;
+  final double transfer; // aeroporto -> centro, andata e ritorno
+}
+
+/// Un viaggio completo, con la scomposizione che rende confrontabile il totale.
+class TripOption {
+  TripOption({
+    required this.destination,
+    required this.originAirport,
+    required this.originCity,
+    required this.depart,
+    required this.ret,
+    required this.nights,
+    required this.flight,
+    required this.stay,
+    required this.access,
+    required this.transfer,
+    required this.stayName,
+    required this.stayKind,
+    this.currency = 'EUR',
+    this.airlines = const [],
+  });
+
+  final Destination destination;
+  final String originAirport;
+  final String originCity;
+  final DateTime depart;
+  final DateTime ret;
+  final int nights;
+  final double flight;
+  final double stay;
+  final double access;
+  final double transfer;
+  final String stayName;
+  final String stayKind;
+  final String currency;
+  final List<String> airlines;
+
+  double get total => flight + stay + access + transfer;
+
+  String get dates =>
+      '${isoDate(depart)} → ${isoDate(ret)} ($nights ${nights == 1 ? "night" : "nights"})';
+
+  String get breakdown =>
+      'flight ${flight.toStringAsFixed(0)} + stay ${stay.toStringAsFixed(0)} ($stayName) '
+      '+ getting there ${access.toStringAsFixed(0)} + airport↔town ${transfer.toStringAsFixed(0)} '
+      '= ${total.toStringAsFixed(0)} $currency';
+
+  @override
+  String toString() =>
+      '${destination.city.padRight(14)} $dates  from $originAirport  ${total.toStringAsFixed(0)} $currency [$stayKind]';
+}
+
+class Query {
+  Query({
+    required this.homeLabel,
+    required this.lat,
+    required this.lon,
+    required this.destinations,
+    required this.windowStart,
+    required this.windowEnd,
+    this.nightsMin = 2,
+    this.nightsMax = 4,
+    this.weekdays = const {},
+    this.lodging = const {'any'},
+    this.adults = 1,
+    this.rooms = 1,
+    this.budgetTotal,
+    this.maxHotelLookups = 14,
+    this.top = 10,
+    this.datePairsPerCity = 2,
+  });
+
+  final String homeLabel;
+  final double lat;
+  final double lon;
+  final List<Destination> destinations;
+  final DateTime windowStart;
+  final DateTime windowEnd;
+  final int nightsMin;
+  final int nightsMax;
+  final Set<int> weekdays;
+  final Set<String> lodging;
+  final int adults;
+  final int rooms;
+  final double? budgetTotal;
+  final int maxHotelLookups;
+  final int top;
+  final int datePairsPerCity;
+}
+
+class SearchStats {
+  int fareRequests = 0;
+  int hotelRequests = 0;
+  int hotelBlocked = 0;
+  int hotelRecords = 0;
+  int hotelDroppedOtherDates = 0;
+  int hotelDroppedOutlier = 0;
+  int candidates = 0;
+  int priced = 0;
+  int cacheHits = 0;
+  int retries = 0;
+  final List<String> notes = [];
+  final List<String> errors = [];
+  Duration elapsed = Duration.zero;
+
+  Map<String, dynamic> toJson() => {
+        'fare_requests': fareRequests,
+        'hotel_requests': hotelRequests,
+        'hotel_blocked': hotelBlocked,
+        'hotel_records': hotelRecords,
+        'hotel_dropped_other_dates': hotelDroppedOtherDates,
+        'hotel_dropped_outlier': hotelDroppedOutlier,
+        'candidates': candidates,
+        'priced': priced,
+        'cache_hits': cacheHits,
+        'retries': retries,
+        'elapsed_seconds': elapsed.inMilliseconds / 1000,
+        'notes': notes,
+        'errors': errors,
+      };
+}
+
+class SearchResult {
+  SearchResult(this.options, this.origins, this.stats);
+
+  final List<TripOption> options;
+  final List<Access> origins;
+  final SearchStats stats;
+}
+
+typedef HttpGet = Future<String> Function(Uri url);
+typedef HttpPost = Future<String> Function(Uri url, String body, Map<String, String> headers);
+
+/// Un piccolo TTL cache: le stesse date in una sessione non si richiedono due volte.
+class TtlCache<T> {
+  TtlCache(this.ttl);
+  final Duration ttl;
+  final Map<String, (DateTime, T)> _items = {};
+
+  T? get(String key) {
+    final entry = _items[key];
+    if (entry == null) return null;
+    if (DateTime.now().difference(entry.$1) > ttl) {
+      _items.remove(key);
+      return null;
+    }
+    return entry.$2;
+  }
+
+  void put(String key, T value) => _items[key] = (DateTime.now(), value);
+
+  int get length => _items.length;
+}
+
+class Engine {
+  Engine({
+    required this.airports,
+    required this.get,
+    required this.post,
+    TtlCache<StaySearch>? hotelCache,
+    TtlCache<List<RoundTripFare>>? fareCache,
+    this.minInterval = const Duration(milliseconds: 600),
+    this.timeout = const Duration(seconds: 25),
+    this.retries = 2,
+    this.concurrency = 3,
+    this.hotelConcurrency = 1,
+    this.googleInterval = const Duration(milliseconds: 1200),
+  })  : hotelCache = hotelCache ?? TtlCache<StaySearch>(const Duration(hours: 6)),
+        fareCache = fareCache ?? TtlCache<List<RoundTripFare>>(const Duration(minutes: 30));
+
+  final AirportTable airports;
+  final HttpGet get;
+  final HttpPost post;
+  final TtlCache<StaySearch> hotelCache;
+  final TtlCache<List<RoundTripFare>> fareCache;
+  final Duration minInterval;
+  final Duration timeout;
+  final int retries;
+  final int concurrency;
+
+  /// Google Hotels non e' un'API pubblica: richieste in parallelo fanno
+  /// rispondere pagine vuote (verificato: 3 in volo -> 0 record, 1 alla volta
+  /// -> 12 strutture su 12). Il default resta quindi seriale.
+  final int hotelConcurrency;
+
+  /// Distanza minima fra due richieste a Google: sotto questa soglia Google
+  /// comincia a rispondere con pagine da ~500 byte che non contengono nulla.
+  final Duration googleInterval;
+
+  DateTime _lastCall = DateTime.fromMillisecondsSinceEpoch(0);
+  final Map<String, DateTime> _lastByHost = {};
+
+  /// Retry con backoff e limite di frequenza **per host**: Google e Ryanair non
+  /// si rallentano a vicenda, e un errore su una citta' non ferma la ricerca.
+  Future<T> _guarded<T>(Future<T> Function() action, SearchStats stats,
+      {String host = '', Duration? interval}) async {
+    final spacing = interval ?? minInterval;
+    for (var attempt = 0; attempt <= retries; attempt++) {
+      try {
+        final last = _lastByHost[host] ?? DateTime.fromMillisecondsSinceEpoch(0);
+        final wait = spacing - DateTime.now().difference(last);
+        if (wait > Duration.zero) await Future<void>.delayed(wait);
+        _lastByHost[host] = DateTime.now();
+        _lastCall = DateTime.now();
+        return await action().timeout(timeout);
+      } catch (error) {
+        if (attempt == retries) rethrow;
+        stats.retries++;
+        await Future<void>.delayed(Duration(milliseconds: 400 * (attempt + 1)));
+      }
+    }
+    throw StateError('unreachable');
+  }
+
+  /// Esegue `body` su tutti gli elementi con al massimo `limit` in volo.
+  Future<void> forEachLimited<T>(List<T> items, int limit, Future<void> Function(T) body) async {
+    final queue = List<T>.from(items);
+    Future<void> worker() async {
+      while (queue.isNotEmpty) {
+        final item = queue.removeAt(0);
+        await body(item);
+      }
+    }
+
+    final workers = <Future<void>>[
+      for (var index = 0; index < math.min(math.max(1, limit), math.max(1, items.length)); index++)
+        worker(),
+    ];
+    await Future.wait(workers);
+  }
+
+  /// Ricerca congiunta: prima i voli (una richiesta per aeroporto copre tutte le
+  /// destinazioni), poi gli hotel solo per le candidate migliori.
+  Future<SearchResult> search(Query query) async {
+    final watch = Stopwatch()..start();
+    final stats = SearchStats();
+    final origins = airports.nearest(query.lat, query.lon);
+    if (origins.isEmpty) {
+      stats.notes.add('no airport within reach of ${query.homeLabel}');
+      return SearchResult(const [], const [], stats);
+    }
+    final originCodes = origins.map((o) => o.airport.iata).toList();
+    stats.notes.add(
+      '${query.homeLabel} → ${origins.map((o) => "${o.airport.city} (${o.airport.iata}) ~${o.cost.toStringAsFixed(0)} ${query.lodging.contains("any") ? "" : ""}").join(", ")}',
+    );
+
+    // 1. tariffe: una richiesta per aeroporto restituisce le combinazioni
+    //    andata+ritorno (prezzo unico) per tutte le destinazioni raggiungibili.
+    final tripsByOrigin = <String, List<RoundTripFare>>{};
+    for (final code in originCodes) {
+      final cacheKey =
+          'rt:$code:${isoDate(query.windowStart)}:${isoDate(query.windowEnd)}:${query.nightsMin}:${query.nightsMax}';
+      final cached = fareCache.get(cacheKey);
+      if (cached != null) {
+        tripsByOrigin[code] = cached;
+        stats.cacheHits++;
+        continue;
+      }
+      try {
+        final client = RyanairFares((uri) => _guarded(() => get(uri), stats, host: 'ryanair'));
+        final trips = await client.roundTrips(
+          code,
+          query.windowStart,
+          query.windowEnd,
+          query.windowStart,
+          query.windowEnd,
+          nightsMin: query.nightsMin,
+          nightsMax: query.nightsMax,
+        );
+        fareCache.put(cacheKey, trips);
+        stats.fareRequests++;
+        tripsByOrigin[code] = trips;
+      } catch (error) {
+        stats.errors.add('fares $code: $error');
+      }
+    }
+    if (tripsByOrigin.isEmpty) {
+      stats.notes.add('no fare source answered');
+      stats.elapsed = watch.elapsed;
+      return SearchResult(const [], origins, stats);
+    }
+
+    // 2. candidate: la tariffa migliore per citta' e per coppia di date.
+    //    Una richiesta copre tutte le destinazioni, il filtro e' per aeroporto.
+    final cheapest = <String, RoundTripFare>{};
+    for (final entry in tripsByOrigin.entries) {
+      for (final trip in entry.value) {
+        if (query.weekdays.isNotEmpty && !query.weekdays.contains(trip.depart.weekday)) continue;
+        if (trip.nights < query.nightsMin || trip.nights > query.nightsMax) continue;
+        final key = '${trip.destination}:${isoDate(trip.depart)}:${isoDate(trip.ret)}';
+        final current = cheapest[key];
+        if (current == null || trip.price < current.price) cheapest[key] = trip;
+      }
+    }
+    final candidates = <_Candidate>[];
+    for (final destination in query.destinations) {
+      final options = cheapest.values
+          .where((trip) =>
+              destination.airports.contains(trip.destination) &&
+              originCodes.contains(trip.origin))
+          .toList()
+        ..sort((a, b) => a.price.compareTo(b.price));
+      if (options.isEmpty) continue;
+      for (final trip in options.take(math.max(1, query.datePairsPerCity))) {
+        candidates.add(_Candidate(destination, trip));
+      }
+    }
+    candidates.sort((a, b) => a.flight.compareTo(b.flight));
+    stats.candidates = candidates.length;
+    if (candidates.isEmpty) {
+      stats.notes.add('no low-cost fare connects ${originCodes.join("/")} to the chosen cities in that window');
+      stats.elapsed = watch.elapsed;
+      return SearchResult(const [], origins, stats);
+    }
+    candidates.sort((a, b) => a.flight.compareTo(b.flight));
+    final shortlist = candidates.take(math.max(1, query.maxHotelLookups)).toList();
+
+    // 3. hotel solo per le candidate migliori, con le date esatte. Le richieste
+    //    vanno in parallelo (max `concurrency`) ma il limite di frequenza e'
+    //    per host: Google non viene martellato, Ryanair nemmeno.
+    final priced = <TripOption>[];
+    await forEachLimited(shortlist, hotelConcurrency, (candidate) async {
+      final option = await _priceCandidate(candidate, query, origins, stats);
+      if (option != null) priced.add(option);
+    });
+    stats.priced = priced.length;
+    priced.sort((a, b) => a.total.compareTo(b.total));
+    if (priced.isEmpty) {
+      stats.notes.add('hotels had no availability on the requested dates for the cheapest flights');
+    }
+    stats.elapsed = watch.elapsed;
+    return SearchResult(priced.take(query.top).toList(), origins, stats);
+  }
+
+  Future<TripOption?> _priceCandidate(
+    _Candidate candidate,
+    Query query,
+    List<Access> origins,
+    SearchStats stats,
+  ) async {
+    final nights = candidate.nights;
+    final key = '${candidate.destination.city}:${isoDate(candidate.depart)}:${isoDate(candidate.ret)}';
+    var search = hotelCache.get(key);
+    if (search == null) {
+      // Due blocchi consecutivi = Google ha chiuso la porta per questa sessione:
+      // meglio fermarsi e dirlo che continuare a chiedere a vuoto.
+      if (stats.hotelBlocked >= 2) return null;
+      try {
+        final (url, body) = buildHotelRequest(
+          candidate.destination.city,
+          candidate.depart,
+          candidate.ret,
+          adults: query.adults,
+          rooms: query.rooms,
+          entireHome: query.lodging.contains('apartment') && query.lodging.length == 1,
+        );
+        var text = await _guarded(() => post(url, body, requestHeaders), stats,
+            host: 'google', interval: googleInterval);
+        stats.hotelRequests++;
+        if (text.length < 2000 && !text.contains('wrb.fr')) {
+          // pagina di blocco (una risposta valida, anche senza risultati,
+          // contiene sempre i chunk `wrb.fr`): una pausa e un secondo tentativo
+          await Future<void>.delayed(const Duration(seconds: 3));
+          text = await _guarded(() => post(url, body, requestHeaders), stats,
+              host: 'google', interval: googleInterval);
+          stats.hotelRequests++;
+          if (text.length < 2000 && !text.contains('wrb.fr')) {
+            stats.hotelBlocked++;
+            stats.errors.add('hotel ${candidate.destination.city}: Google ha risposto ${text.length} byte (bloccato)');
+            return null;
+          }
+        }
+        search = parseStays(text, checkIn: candidate.depart, checkOut: candidate.ret);
+        if (search.records == 0) {
+          stats.errors.add(
+              'hotel ${candidate.destination.city} ${isoDate(candidate.depart)}: pagina senza strutture (${text.length} byte)');
+        }
+        hotelCache.put(key, search);
+        stats.hotelRecords += search.records;
+        stats.hotelDroppedOtherDates += search.droppedOtherDates;
+      } catch (error) {
+        stats.errors.add('hotel ${candidate.destination.city}: $error');
+        return null;
+      }
+    } else {
+      stats.cacheHits++;
+    }
+    var stays = search.stays.where((s) => s.usable).toList();
+    if (!query.lodging.contains('any')) {
+      stays = stays.where((s) => query.lodging.contains(s.kind)).toList();
+    }
+    final before = stays.length;
+    stays = dropOutliers(stays, nights);
+    stats.hotelDroppedOutlier += before - stays.length;
+    if (stays.isEmpty) return null;
+    final stay = stays.first;
+    final access = _accessFor(origins, candidate.trip.origin);
+    final total = candidate.flight + stay.totalPrice! + access + candidate.destination.transfer;
+    if (query.budgetTotal != null && total > query.budgetTotal!) return null;
+    return TripOption(
+      destination: candidate.destination,
+      originAirport: candidate.trip.origin,
+      originCity: _originCity(origins, candidate.trip.origin),
+      depart: candidate.depart,
+      ret: candidate.ret,
+      nights: nights,
+      flight: candidate.flight,
+      stay: stay.totalPrice!.toDouble(),
+      access: access,
+      transfer: candidate.destination.transfer,
+      stayName: stay.name,
+      stayKind: stay.kind,
+      airlines: const ['low-cost'],
+    );
+  }
+
+  double _accessFor(List<Access> origins, String airport) {
+    for (final origin in origins) {
+      if (origin.airport.iata == airport) return origin.cost;
+    }
+    return origins.first.cost;
+  }
+
+  String _originCity(List<Access> origins, String airport) {
+    for (final origin in origins) {
+      if (origin.airport.iata == airport) return origin.airport.city;
+    }
+    return origins.first.airport.city;
+  }
+
+  /// Coppie di date campionate su tutta la finestra: prendere le prime
+  /// guarderebbe solo l'inizio e "il piu' economico" sarebbe "il piu' vicino".
+  static List<(DateTime, DateTime)> sampleDatePairs(Query query, int count) {
+    final all = <(DateTime, DateTime)>[];
+    for (var day = query.windowStart;
+        !day.isAfter(query.windowEnd);
+        day = day.add(const Duration(days: 1))) {
+      if (query.weekdays.isNotEmpty && !query.weekdays.contains(day.weekday)) continue;
+      for (var nights = query.nightsMin; nights <= query.nightsMax; nights++) {
+        final ret = day.add(Duration(days: nights));
+        if (ret.isAfter(query.windowEnd)) continue;
+        all.add((day, ret));
+      }
+    }
+    if (all.length <= count) return all;
+    final step = all.length / count;
+    return [for (var index = 0; index < count; index++) all[(index * step).floor()]];
+  }
+}
+
+class _Candidate {
+  _Candidate(this.destination, this.trip);
+
+  final Destination destination;
+  final RoundTripFare trip;
+
+  double get flight => trip.price;
+  DateTime get depart => trip.depart;
+  DateTime get ret => trip.ret;
+  int get nights => trip.nights;
+}

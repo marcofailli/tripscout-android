@@ -1,0 +1,448 @@
+[
+ {
+  "city": "Budapest",
+  "key": "Budapest",
+  "country": "HU",
+  "airports": [
+   "BUD"
+  ],
+  "transfer": 3.5
+ },
+ {
+  "city": "Vienna",
+  "key": "Vienna",
+  "country": "AT",
+  "airports": [
+   "VIE"
+  ],
+  "transfer": 4.5
+ },
+ {
+  "city": "Prague",
+  "key": "Praga",
+  "country": "CZ",
+  "airports": [
+   "PRG"
+  ],
+  "transfer": 3.0
+ },
+ {
+  "city": "Krakow",
+  "key": "Cracovia",
+  "country": "PL",
+  "airports": [
+   "KRK"
+  ],
+  "transfer": 4.0
+ },
+ {
+  "city": "Warsaw",
+  "key": "Varsavia",
+  "country": "PL",
+  "airports": [
+   "WAW"
+  ],
+  "transfer": 3.5
+ },
+ {
+  "city": "Gdansk",
+  "key": "Danzica",
+  "country": "PL",
+  "airports": [
+   "GDN"
+  ],
+  "transfer": 3.0
+ },
+ {
+  "city": "Bratislava",
+  "key": "Bratislava",
+  "country": "SK",
+  "airports": [
+   "BTS"
+  ],
+  "transfer": 3.0
+ },
+ {
+  "city": "Brno",
+  "key": "Brno",
+  "country": "CZ",
+  "airports": [
+   "BRQ"
+  ],
+  "transfer": 3.0
+ },
+ {
+  "city": "Ljubljana",
+  "key": "Lubiana",
+  "country": "SI",
+  "airports": [
+   "LJU"
+  ],
+  "transfer": 4.0
+ },
+ {
+  "city": "Zagreb",
+  "key": "Zagabria",
+  "country": "HR",
+  "airports": [
+   "ZAG"
+  ],
+  "transfer": 3.0
+ },
+ {
+  "city": "Belgrade",
+  "key": "Belgrado",
+  "country": "RS",
+  "airports": [
+   "BEG"
+  ],
+  "transfer": 3.0
+ },
+ {
+  "city": "Budva",
+  "key": "Budva",
+  "country": "ME",
+  "airports": [
+   "TIV"
+  ],
+  "transfer": 5.0
+ },
+ {
+  "city": "Sofia",
+  "key": "Sofia",
+  "country": "BG",
+  "airports": [
+   "SOF"
+  ],
+  "transfer": 2.5
+ },
+ {
+  "city": "Bucharest",
+  "key": "Bucarest",
+  "country": "RO",
+  "airports": [
+   "OTP"
+  ],
+  "transfer": 3.0
+ },
+ {
+  "city": "Cluj-Napoca",
+  "key": "Cluj",
+  "country": "RO",
+  "airports": [
+   "CLJ"
+  ],
+  "transfer": 3.0
+ },
+ {
+  "city": "Tallinn",
+  "key": "Tallinn",
+  "country": "EE",
+  "airports": [
+   "TLL"
+  ],
+  "transfer": 3.0
+ },
+ {
+  "city": "Riga",
+  "key": "Riga",
+  "country": "LV",
+  "airports": [
+   "RIX"
+  ],
+  "transfer": 3.0
+ },
+ {
+  "city": "Vilnius",
+  "key": "Vilnius",
+  "country": "LT",
+  "airports": [
+   "VNO"
+  ],
+  "transfer": 2.5
+ },
+ {
+  "city": "Copenhagen",
+  "key": "Copenaghen",
+  "country": "DK",
+  "airports": [
+   "CPH"
+  ],
+  "transfer": 5.5
+ },
+ {
+  "city": "Stockholm",
+  "key": "Stoccolma",
+  "country": "SE",
+  "airports": [
+   "ARN"
+  ],
+  "transfer": 6.0
+ },
+ {
+  "city": "Oslo",
+  "key": "Oslo",
+  "country": "NO",
+  "airports": [
+   "OSL"
+  ],
+  "transfer": 7.0
+ },
+ {
+  "city": "Helsinki",
+  "key": "Helsinki",
+  "country": "FI",
+  "airports": [
+   "HEL"
+  ],
+  "transfer": 5.0
+ },
+ {
+  "city": "Gothenburg",
+  "key": "Göteborg",
+  "country": "SE",
+  "airports": [
+   "GOT"
+  ],
+  "transfer": 5.0
+ },
+ {
+  "city": "Berlin",
+  "key": "Berlino",
+  "country": "DE",
+  "airports": [
+   "BER"
+  ],
+  "transfer": 4.5
+ },
+ {
+  "city": "Munich",
+  "key": "Monaco di Baviera",
+  "country": "DE",
+  "airports": [
+   "MUC"
+  ],
+  "transfer": 6.0
+ },
+ {
+  "city": "Hamburg",
+  "key": "Amburgo",
+  "country": "DE",
+  "airports": [
+   "HAM"
+  ],
+  "transfer": 4.5
+ },
+ {
+  "city": "Cologne",
+  "key": "Colonia",
+  "country": "DE",
+  "airports": [
+   "CGN"
+  ],
+  "transfer": 4.0
+ },
+ {
+  "city": "Amsterdam",
+  "key": "Amsterdam",
+  "country": "NL",
+  "airports": [
+   "AMS"
+  ],
+  "transfer": 6.0
+ },
+ {
+  "city": "Eindhoven",
+  "key": "Eindhoven",
+  "country": "NL",
+  "airports": [
+   "EIN"
+  ],
+  "transfer": 5.0
+ },
+ {
+  "city": "Brussels",
+  "key": "Bruxelles",
+  "country": "BE",
+  "airports": [
+   "BRU"
+  ],
+  "transfer": 5.0
+ },
+ {
+  "city": "Paris",
+  "key": "Parigi",
+  "country": "FR",
+  "airports": [
+   "CDG",
+   "ORY",
+   "BVA"
+  ],
+  "transfer": 12.0
+ },
+ {
+  "city": "Lyon",
+  "key": "Lione",
+  "country": "FR",
+  "airports": [
+   "LYS"
+  ],
+  "transfer": 4.5
+ },
+ {
+  "city": "Marseille",
+  "key": "Marsiglia",
+  "country": "FR",
+  "airports": [
+   "MRS"
+  ],
+  "transfer": 4.0
+ },
+ {
+  "city": "Nice",
+  "key": "Nizza",
+  "country": "FR",
+  "airports": [
+   "NCE"
+  ],
+  "transfer": 4.0
+ },
+ {
+  "city": "London",
+  "key": "Londra",
+  "country": "GB",
+  "airports": [
+   "STN",
+   "LTN",
+   "LGW"
+  ],
+  "transfer": 14.0
+ },
+ {
+  "city": "Dublin",
+  "key": "Dublino",
+  "country": "IE",
+  "airports": [
+   "DUB"
+  ],
+  "transfer": 6.0
+ },
+ {
+  "city": "Zurich",
+  "key": "Zurigo",
+  "country": "CH",
+  "airports": [
+   "ZRH"
+  ],
+  "transfer": 6.5
+ },
+ {
+  "city": "Geneva",
+  "key": "Ginevra",
+  "country": "CH",
+  "airports": [
+   "GVA"
+  ],
+  "transfer": 5.0
+ },
+ {
+  "city": "Madrid",
+  "key": "Madrid",
+  "country": "ES",
+  "airports": [
+   "MAD"
+  ],
+  "transfer": 5.0
+ },
+ {
+  "city": "Barcelona",
+  "key": "Barcellona",
+  "country": "ES",
+  "airports": [
+   "BCN"
+  ],
+  "transfer": 5.5
+ },
+ {
+  "city": "Valencia",
+  "key": "Valencia",
+  "country": "ES",
+  "airports": [
+   "VLC"
+  ],
+  "transfer": 4.0
+ },
+ {
+  "city": "Seville",
+  "key": "Siviglia",
+  "country": "ES",
+  "airports": [
+   "SVQ"
+  ],
+  "transfer": 3.5
+ },
+ {
+  "city": "Lisbon",
+  "key": "Lisbona",
+  "country": "PT",
+  "airports": [
+   "LIS"
+  ],
+  "transfer": 4.0
+ },
+ {
+  "city": "Porto",
+  "key": "Porto",
+  "country": "PT",
+  "airports": [
+   "OPO"
+  ],
+  "transfer": 3.5
+ },
+ {
+  "city": "Athens",
+  "key": "Atene",
+  "country": "GR",
+  "airports": [
+   "ATH"
+  ],
+  "transfer": 6.0
+ },
+ {
+  "city": "Thessaloniki",
+  "key": "Salonicco",
+  "country": "GR",
+  "airports": [
+   "SKG"
+  ],
+  "transfer": 3.0
+ },
+ {
+  "city": "Valletta",
+  "key": "La Valletta",
+  "country": "MT",
+  "airports": [
+   "MLA"
+  ],
+  "transfer": 3.0
+ },
+ {
+  "city": "Santorini",
+  "key": "Santorini",
+  "country": "GR",
+  "airports": [
+   "JTR"
+  ],
+  "transfer": 6.0
+ },
+ {
+  "city": "Istanbul",
+  "key": "Istanbul",
+  "country": "TR",
+  "airports": [
+   "IST",
+   "SAW"
+  ],
+  "transfer": 4.0
+ }
+]
