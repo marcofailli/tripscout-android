@@ -49,9 +49,11 @@ arrivare in aeroporto e per andare dall'aeroporto in centro.
   scegliere la città e le date; i bottoni servono a comprare.
 - **Il costo "arrivo in aeroporto" è una stima** (treno o bus, in base ai km).
   Il numero vero lo vedi su Trenitalia o Flixbus.
-- Se Google inizia a rispondere con pagine vuote, l'app lo capisce, riprova una
-  volta e poi si ferma dicendo che è stata rallentata. Meglio un errore onesto
-  di una classifica inventata.
+- Se Google inizia a rispondere con pagine vuote, l'app lo capisce, riprova e
+  poi si ferma scrivendo "Google Hotels throttled these requests — try again in
+  a minute". Non è un guasto: è Google che ha visto troppe richieste dallo stesso
+  indirizzo. Si aspetta un minuto e si riprova. Meglio un errore onesto di una
+  classifica inventata.
 
 ## Come ricostruirla
 
