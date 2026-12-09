@@ -51,6 +51,8 @@ best: Budapest  2027-01-11 → 2027-01-15 (3 nights)  from BLQ
 - `tool/smoke.dart` — live end-to-end run
 - `test/` — 8 offline tests (airport table, fare parsing, engine with fakes)
 
+The built APK lives next to the project at `dist/tripscout-0.1.0.apk` (not in git).
+
 ## The app
 
 `lib/main.dart` — one screen: type a town (geocoded on OpenStreetMap), pick the date
