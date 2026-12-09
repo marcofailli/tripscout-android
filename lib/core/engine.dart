@@ -483,6 +483,16 @@ class Engine {
     final key = '${candidate.destination.city}:${isoDate(candidate.depart)}:${isoDate(candidate.ret)}';
     var search = hotelCache.get(key);
     if (search == null) {
+      // La stessa citta' e le stesse date entro sei ore: la risposta e' gia'
+      // stata pagata (una pagina Google per ogni tentativo) e sta su disco.
+      final stored = await disk?.get<Map>(key, const Duration(hours: 6));
+      if (stored is Map) {
+        search = StaySearch.fromJson(stored.cast<String, dynamic>());
+        hotelCache.put(key, search);
+        stats.cacheHits++;
+      }
+    }
+    if (search == null) {
       // Due blocchi consecutivi = Google ha chiuso la porta per questa sessione:
       // meglio fermarsi e dirlo che continuare a chiedere a vuoto.
       if (stats.hotelStreak >= 3) return null;
@@ -519,6 +529,7 @@ class Engine {
               'hotel ${candidate.destination.city} ${isoDate(candidate.depart)}: pagina senza strutture (${text.length} byte)');
         }
         hotelCache.put(key, search);
+        await disk?.put(key, search.toJson());
         stats.hotelRecords += search.records;
         stats.hotelDroppedOtherDates += search.droppedOtherDates;
       } catch (error) {

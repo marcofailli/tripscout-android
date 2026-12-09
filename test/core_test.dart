@@ -3,6 +3,7 @@ import 'dart:io' show File, GZipCodec;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tripscout_app/core/fares.dart';
+import 'package:tripscout_app/core/hotels.dart';
 import 'package:tripscout_app/core/geo.dart';
 
 void main() {
@@ -35,6 +36,34 @@ void main() {
       expect(table.airports.length, greaterThan(3000));
       final tokyo = table.nearest(35.6762, 139.6503).map((a) => a.airport.iata).toSet();
       expect(tokyo.intersection({'HND', 'NRT'}), isNotEmpty);
+    });
+  });
+
+  group('cache degli hotel', () {
+    test('una struttura sopravvive al giro su disco', () {
+      final original = StaySearch([
+        Stay(
+          name: 'Baroque Hostel',
+          totalPrice: 22,
+          kind: 'hostel',
+          quotedIn: DateTime(2027, 1, 15),
+          quotedOut: DateTime(2027, 1, 17),
+        ),
+      ], records: 3, droppedOtherDates: 2);
+      final restored = StaySearch.fromJson(original.toJson());
+      expect(restored.stays.length, 1);
+      expect(restored.stays.first.name, 'Baroque Hostel');
+      expect(restored.stays.first.totalPrice, 22);
+      expect(restored.stays.first.kind, 'hostel');
+      expect(restored.records, 3);
+      expect(restored.droppedOtherDates, 2);
+      expect(restored.stays.first.usable, isTrue);
+    });
+
+    test('un json rotto non fa esplodere la ricerca', () {
+      final vuoto = StaySearch.fromJson({'stays': 'niente', 'records': null});
+      expect(vuoto.stays, isEmpty);
+      expect(vuoto.records, 0);
     });
   });
 

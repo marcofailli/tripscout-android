@@ -67,6 +67,35 @@ class Stay {
 
   bool get usable => totalPrice != null && totalPrice! > 0;
 
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        'total': totalPrice,
+        'priceText': priceText,
+        'nightlyText': nightlyText,
+        'address': address,
+        'kind': kind,
+        'currency': currency,
+        'in': quotedIn?.toIso8601String(),
+        'out': quotedOut?.toIso8601String(),
+      };
+
+  static Stay? fromJson(Map<String, dynamic> json) {
+    final name = '${json['name'] ?? ''}';
+    if (name.isEmpty) return null;
+    final total = json['total'];
+    return Stay(
+      name: name,
+      totalPrice: total is num ? total.round() : null,
+      priceText: '${json['priceText'] ?? ''}',
+      nightlyText: '${json['nightlyText'] ?? ''}',
+      address: '${json['address'] ?? ''}',
+      kind: '${json['kind'] ?? 'other'}',
+      currency: '${json['currency'] ?? 'EUR'}',
+      quotedIn: DateTime.tryParse('${json['in']}'),
+      quotedOut: DateTime.tryParse('${json['out']}'),
+    );
+  }
+
   @override
   String toString() =>
       '$name [$kind] ${totalPrice ?? "-"} $currency (${quotedIn?.toIso8601String().substring(0, 10)}->${quotedOut?.toIso8601String().substring(0, 10)})';
@@ -81,6 +110,26 @@ class StaySearch {
   final int droppedOtherDates;
   final int droppedNoRange;
   final bool blocked;
+
+  Map<String, dynamic> toJson() => {
+        'stays': [for (final stay in stays) stay.toJson()],
+        'records': records,
+        'other': droppedOtherDates,
+        'norange': droppedNoRange,
+      };
+
+  static StaySearch fromJson(Map<String, dynamic> json) {
+    final rows = json['stays'];
+    return StaySearch(
+      [
+        for (final row in (rows is List ? rows : const []))
+          if (row is Map) Stay.fromJson(row.cast<String, dynamic>()),
+      ].whereType<Stay>().toList(),
+      records: json['records'] is num ? (json['records'] as num).round() : 0,
+      droppedOtherDates: json['other'] is num ? (json['other'] as num).round() : 0,
+      droppedNoRange: json['norange'] is num ? (json['norange'] as num).round() : 0,
+    );
+  }
 
   String get diagnostics =>
       'record $records · tenute ${stays.length} · altre date $droppedOtherDates · senza intervallo $droppedNoRange'
