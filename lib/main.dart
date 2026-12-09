@@ -293,14 +293,14 @@ class _SearchPageState extends State<SearchPage> {
               child: TextField(
                 controller: _budget,
                 keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'budget, all in (optional)'),
+                decoration: const InputDecoration(labelText: 'budget (optional)'),
               ),
             ),
             const SizedBox(width: 10),
             Expanded(
               child: DropdownButtonFormField<int>(
                 initialValue: _adults,
-                decoration: const InputDecoration(labelText: 'travellers'),
+                decoration: const InputDecoration(labelText: 'people'),
                 items: [for (var i = 1; i <= 4; i++) DropdownMenuItem(value: i, child: Text('$i'))],
                 onChanged: (value) => setState(() => _adults = value ?? 1),
               ),

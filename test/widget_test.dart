@@ -33,7 +33,7 @@ void main() {
     await tester.pumpWidget(const TripscoutApp());
     await tester.pump(const Duration(seconds: 1));
 
-    final budget = find.widgetWithText(TextField, 'budget, all in (optional)');
+    final budget = find.widgetWithText(TextField, 'budget (optional)');
     expect(budget, findsOneWidget);
     final field = tester.widget<TextField>(budget);
     expect(field.keyboardType, TextInputType.number);

@@ -57,8 +57,18 @@ class TripOption {
 
   double get total => flight + stay + access + transfer;
 
+  static const _months = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+  ];
+
+  static String _day(DateTime day) {
+    final month = _months[day.month - 1];
+    final sameYear = day.year == DateTime.now().year;
+    return sameYear ? '${day.day} $month' : '${day.day} $month ${day.year}';
+  }
+
   String get dates =>
-      '${isoDate(depart)} → ${isoDate(ret)} ($nights ${nights == 1 ? "night" : "nights"})';
+      '${_day(depart)} → ${_day(ret)} · $nights ${nights == 1 ? "night" : "nights"}';
 
   String get breakdown =>
       'flight ${flight.toStringAsFixed(0)} + stay ${stay.toStringAsFixed(0)} ($stayName) '
@@ -118,6 +128,10 @@ class SearchStats {
   int fareRequests = 0;
   int hotelRequests = 0;
   int hotelBlocked = 0;
+
+  /// Blocchi **di fila**: un successo azzera il conto, altrimenti un paio di
+  /// pagine vuote sparse fermerebbero una ricerca che stava andando bene.
+  int hotelStreak = 0;
   int hotelRecords = 0;
   int hotelDroppedOtherDates = 0;
   int hotelDroppedOutlier = 0;
@@ -133,6 +147,7 @@ class SearchStats {
         'fare_requests': fareRequests,
         'hotel_requests': hotelRequests,
         'hotel_blocked': hotelBlocked,
+        'hotel_streak': hotelStreak,
         'hotel_records': hotelRecords,
         'hotel_dropped_other_dates': hotelDroppedOtherDates,
         'hotel_dropped_outlier': hotelDroppedOutlier,
@@ -400,7 +415,9 @@ class Engine {
     stats.priced = priced.length;
     priced.sort((a, b) => a.total.compareTo(b.total));
     if (priced.isEmpty) {
-      stats.notes.add('hotels had no availability on the requested dates for the cheapest flights');
+      stats.notes.add(stats.hotelBlocked > 0
+          ? 'Google Hotels throttled these requests, so no room price could be trusted — try again in a minute'
+          : 'hotels had no availability on the requested dates for the cheapest flights');
     }
     stats.elapsed = watch.elapsed;
     return SearchResult(priced.take(query.top).toList(), origins, stats);
@@ -418,7 +435,7 @@ class Engine {
     if (search == null) {
       // Due blocchi consecutivi = Google ha chiuso la porta per questa sessione:
       // meglio fermarsi e dirlo che continuare a chiedere a vuoto.
-      if (stats.hotelBlocked >= 2) return null;
+      if (stats.hotelStreak >= 3) return null;
       try {
         final (url, body) = buildHotelRequest(
           candidate.destination.city,
@@ -434,16 +451,18 @@ class Engine {
         if (text.length < 2000 && !text.contains('wrb.fr')) {
           // pagina di blocco (una risposta valida, anche senza risultati,
           // contiene sempre i chunk `wrb.fr`): una pausa e un secondo tentativo
-          await Future<void>.delayed(const Duration(seconds: 3));
+          await Future<void>.delayed(Duration(seconds: 3 + 2 * stats.hotelStreak));
           text = await _guarded(() => post(url, body, requestHeaders), stats,
               host: 'google', interval: googleInterval);
           stats.hotelRequests++;
           if (text.length < 2000 && !text.contains('wrb.fr')) {
             stats.hotelBlocked++;
+            stats.hotelStreak++;
             stats.errors.add('hotel ${candidate.destination.city}: Google ha risposto ${text.length} byte (bloccato)');
             return null;
           }
         }
+        stats.hotelStreak = 0;
         search = parseStays(text, checkIn: candidate.depart, checkOut: candidate.ret);
         if (search.records == 0) {
           stats.errors.add(
