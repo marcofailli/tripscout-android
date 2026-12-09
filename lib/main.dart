@@ -78,6 +78,10 @@ class _SearchPageState extends State<SearchPage> {
   SearchStats? _stats;
   String? _error;
 
+  /// Per le prove da riga di comando: `--dart-define=AUTO=Prato` compila e
+  /// lancia la ricerca da sola. Non cambia nulla quando non e' impostata.
+  static const String _autoTown = String.fromEnvironment('AUTO');
+
   AirportTable? _airports;
   DiskCache? _disk;
   List<Destination> _destinations = const [];
@@ -110,6 +114,12 @@ class _SearchPageState extends State<SearchPage> {
           )
       ];
     });
+    if (_autoTown.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _home.text = _autoTown;
+        _run();
+      });
+    }
   }
 
   Future<String> _get(Uri url) async {
