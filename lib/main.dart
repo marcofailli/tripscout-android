@@ -234,15 +234,6 @@ class _SearchPageState extends State<SearchPage> {
             const Text('tripscout', style: TextStyle(fontWeight: FontWeight.w700, letterSpacing: -0.5)),
           ],
         ),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 14),
-            child: Center(
-              child: Text('flight + bed + getting there',
-                  style: TextStyle(fontSize: 11, color: Colors.white.withValues(alpha: 0.55))),
-            ),
-          ),
-        ],
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),

@@ -16,6 +16,17 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('regge anche un telefono stretto (360 px)', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(const TripscoutApp());
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.text('find the trip'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('il budget non accetta lettere', (tester) async {
     await tester.binding.setSurfaceSize(const Size(412, 915));
     addTearDown(() => tester.binding.setSurfaceSize(null));
