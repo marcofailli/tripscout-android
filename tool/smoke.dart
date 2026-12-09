@@ -17,6 +17,17 @@ Future<String> _get(Uri url) async {
           ? 'tripscout-android/0.1 (+https://github.com/marcofailli/tripscout-android)'
           : requestHeaders['User-Agent']!,
     );
+      final host = url.host;
+      if (host.contains('google.com')) {
+        // Senza questo cookie Google manda i browser "non riconosciuti" su
+        // /travel/flights/unsupported, che non contiene nessuna tariffa.
+        request.headers.set('Cookie',
+            'CONSENT=YES+cb.20240101-00-p0.en+FX+000; '
+            'SOCS=CAESHAgBEhJnd3NfMjAyNDAxMDEtMF9SQzIaAmVuIAEaBgiA_LyaBg');
+        request.headers.set('Accept-Language', 'en-US,en;q=0.9');
+        request.headers.set('Accept',
+            'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8');
+      }
     final response = await request.close();
     if (response.statusCode >= 400) {
       throw StateError('HTTP ${response.statusCode} da ${url.host}');
@@ -72,6 +83,7 @@ Future<void> main(List<String> args) async {
     nightsMin: 2,
     nightsMax: 4,
     maxHotelLookups: 10,
+    googleChecks: 6,
     top: 10,
   );
 
@@ -86,7 +98,8 @@ Future<void> main(List<String> args) async {
   }
   print('--- ${result.options.length} opzioni in ${watch.elapsedMilliseconds ~/ 1000}s ---');
   for (final option in result.options) {
-    print(option.toString());
+    print('${option.destination.city.padRight(12)} ${option.carrier.padRight(10)} '
+        '${option.dates} totale ${option.total.toStringAsFixed(0)} €');
   }
   if (result.options.isNotEmpty) {
     print('scomposizione: ${result.options.first.breakdown}');

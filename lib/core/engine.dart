@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'fares.dart';
 import 'geo.dart';
 import 'cache.dart';
+import 'google_flights.dart';
 import 'hotels.dart';
 
 /// Una citta' candidata, con gli aeroporti che la servono.
@@ -36,6 +37,8 @@ class TripOption {
     required this.transfer,
     required this.stayName,
     required this.stayKind,
+    this.carrier = 'Ryanair',
+    this.carrierHint,
     this.currency = 'EUR',
     this.airlines = const [],
   });
@@ -52,6 +55,8 @@ class TripOption {
   final double transfer;
   final String stayName;
   final String stayKind;
+  final String carrier;
+  final String? carrierHint;
   final String currency;
   final List<String> airlines;
 
@@ -96,6 +101,7 @@ class Query {
     this.rooms = 1,
     this.budgetTotal,
     this.maxHotelLookups = 14,
+    this.googleChecks = 6,
     this.top = 10,
     this.datePairsPerCity = 2,
     this.windowSlices = 3,
@@ -115,6 +121,10 @@ class Query {
   final int rooms;
   final double? budgetTotal;
   final int maxHotelLookups;
+
+  /// Quante candidate della shortlist verificare su Google Flights: ogni
+  /// controllo e' una pagina intera (~1 MB), quindi si fa sulle migliori sei.
+  final int googleChecks;
   final int top;
   final int datePairsPerCity;
 
@@ -128,6 +138,8 @@ class SearchStats {
   int fareRequests = 0;
   int hotelRequests = 0;
   int hotelBlocked = 0;
+  int googleChecks = 0;
+  int googleWins = 0;
 
   /// Blocchi **di fila**: un successo azzera il conto, altrimenti un paio di
   /// pagine vuote sparse fermerebbero una ricerca che stava andando bene.
@@ -146,6 +158,8 @@ class SearchStats {
   Map<String, dynamic> toJson() => {
         'fare_requests': fareRequests,
         'hotel_requests': hotelRequests,
+        'google_checks': googleChecks,
+        'google_wins': googleWins,
         'hotel_blocked': hotelBlocked,
         'hotel_streak': hotelStreak,
         'hotel_records': hotelRecords,
@@ -401,6 +415,42 @@ class Engine {
       return SearchResult(const [], origins, stats);
     }
     candidates.sort((a, b) => a.flight.compareTo(b.flight));
+    // 2.5 Google Flights conosce tutte le compagnie: se su quella rotta, a
+    //     quelle date, qualcuno vola piu' economico di Ryanair, vince lui.
+    if (query.googleChecks > 0) {
+      final google = GoogleFlights(get, minInterval: googleInterval);
+      var checked = 0;
+      for (final candidate in shortlist) {
+        if (checked >= query.googleChecks) break;
+        onProgress?.call(
+            'real fares ${checked + 1}/${query.googleChecks} · ${candidate.destination.city}');
+        try {
+          // Una tratta sola: la pagina senza Javascript di Google serve solo
+          // l'andata (l'andata-ritorno arriva vuota), quindi la uso come
+          // termometro del mercato su quella tratta e su quella data.
+          final fare = await google.cheapest(
+            from: candidate.trip.origin,
+            to: candidate.trip.destination,
+            depart: candidate.depart,
+            adults: query.adults,
+          );
+          stats.googleChecks++;
+          if (fare != null) {
+            final perLeg = candidate.flight / 2;
+            if (fare.price < perLeg * 0.9) {
+              candidate.carrierHint =
+                  '${fare.carrier} flies ${candidate.trip.origin}→${candidate.trip.destination} '
+                  'one way from ${fare.price.toStringAsFixed(0)} €';
+              stats.googleWins++;
+            }
+          }
+        } catch (error) {
+          stats.errors.add('google ${candidate.destination.city}: $error');
+        }
+        checked++;
+      }
+    }
+
     // 3. hotel solo per le candidate migliori, con le date esatte. Le richieste
     //    vanno in parallelo (max `concurrency`) ma il limite di frequenza e'
     //    per host: Google non viene martellato, Ryanair nemmeno.
@@ -503,6 +553,8 @@ class Engine {
       transfer: candidate.destination.transfer,
       stayName: stay.name,
       stayKind: stay.kind,
+      carrier: candidate.carrier,
+      carrierHint: candidate.carrierHint,
       airlines: const ['low-cost'],
     );
   }
@@ -563,7 +615,14 @@ class _Candidate {
   _Candidate(this.destination, this.trip);
 
   final Destination destination;
-  final RoundTripFare trip;
+  RoundTripFare trip;
+
+  /// Chi vola davvero a quel prezzo: Ryanair, o la compagnia che Google ha
+  /// trovato piu' economica sulla stessa rotta e sulle stesse date.
+  String carrier = 'Ryanair';
+
+  /// Compagnia diversa trovata da Google, piu' economica su una tratta sola.
+  String? carrierHint;
 
   double get flight => trip.price;
   DateTime get depart => trip.depart;

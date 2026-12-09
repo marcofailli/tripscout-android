@@ -132,6 +132,17 @@ class _SearchPageState extends State<SearchPage> {
             ? 'tripscout-android/0.1 (+https://github.com/marcofailli/tripscout-android)'
             : requestHeaders['User-Agent']!,
       );
+      final host = url.host;
+      if (host.contains('google.com')) {
+        // Senza questo cookie Google manda i browser "non riconosciuti" su
+        // /travel/flights/unsupported, che non contiene nessuna tariffa.
+        request.headers.set('Cookie',
+            'CONSENT=YES+cb.20240101-00-p0.en+FX+000; '
+            'SOCS=CAESHAgBEhJnd3NfMjAyNDAxMDEtMF9SQzIaAmVuIAEaBgiA_LyaBg');
+        request.headers.set('Accept-Language', 'en-US,en;q=0.9');
+        request.headers.set('Accept',
+            'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8');
+      }
       final response = await request.close();
       if (response.statusCode >= 400) throw StateError('HTTP ${response.statusCode}');
       return await response.transform(utf8.decoder).join();
@@ -228,8 +239,16 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   Future<void> _open(String url) async {
-    final uri = Uri.parse(url);
-    await launchUrl(uri, mode: LaunchMode.externalApplication);
+    final messenger = ScaffoldMessenger.of(context);
+    var opened = false;
+    try {
+      opened = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+    } catch (_) {
+      opened = false;
+    }
+    if (!opened && mounted) {
+      messenger.showSnackBar(const SnackBar(content: Text('no browser answered for this link')));
+    }
   }
 
   @override
@@ -395,6 +414,7 @@ class _SearchPageState extends State<SearchPage> {
         padding: const EdgeInsets.only(top: 10, bottom: 4),
         child: Text(
           '${stats.candidates} candidates · ${stats.fareRequests} fare calls · '
+          '${stats.googleChecks} real fares (${stats.googleWins} cheaper elsewhere) · '
           '${stats.hotelRequests} hotel calls · ${stats.cacheHits} cached · '
           '${(stats.elapsed.inMilliseconds / 1000).toStringAsFixed(0)} s'
           '${stats.hotelBlocked > 0 ? " · Google throttled ${stats.hotelBlocked}x" : ""}',
@@ -426,7 +446,7 @@ class _SearchPageState extends State<SearchPage> {
                     style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
               ],
             ),
-            Text('${option.dates} · from ${option.originAirport}',
+            Text('${option.dates} · from ${option.originAirport} · ${option.carrier}',
                 style: TextStyle(fontSize: 11, color: Colors.white.withValues(alpha: 0.55))),
             const SizedBox(height: 8),
             Text(
@@ -435,6 +455,11 @@ class _SearchPageState extends State<SearchPage> {
               '+ ${option.transfer.toStringAsFixed(0)} € airport↔town',
               style: TextStyle(fontSize: 11.5, color: Colors.white.withValues(alpha: 0.75)),
             ),
+            if (option.carrierHint != null) ...[
+              const SizedBox(height: 6),
+              Text(option.carrierHint!,
+                  style: TextStyle(fontSize: 11, color: _red.withValues(alpha: 0.85))),
+            ],
             const SizedBox(height: 10),
             Wrap(
               spacing: 8,
