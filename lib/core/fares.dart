@@ -9,6 +9,9 @@ int daysBetween(DateTime from, DateTime to) {
   return b.difference(a).inDays;
 }
 
+String _ymd(DateTime day) =>
+    '${day.year.toString().padLeft(4, '0')}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}';
+
 /// Una tariffa di sola andata letta da una compagnia.
 class Fare {
   const Fare({
@@ -62,6 +65,30 @@ class RoundTripFare {
   final String currency;
 
   int get nights => daysBetween(depart, ret);
+
+  Map<String, dynamic> toJson() => {
+        'origin': origin,
+        'destination': destination,
+        'depart': _ymd(depart),
+        'ret': _ymd(ret),
+        'price': price,
+        'currency': currency,
+      };
+
+  static RoundTripFare? fromJson(Map<String, dynamic> json) {
+    final depart = DateTime.tryParse('${json['depart']}');
+    final ret = DateTime.tryParse('${json['ret']}');
+    final price = json['price'];
+    if (depart == null || ret == null || price is! num) return null;
+    return RoundTripFare(
+      origin: '${json['origin']}',
+      destination: '${json['destination']}',
+      depart: depart,
+      ret: ret,
+      price: price.toDouble(),
+      currency: '${json['currency'] ?? 'EUR'}',
+    );
+  }
 
   @override
   String toString() =>

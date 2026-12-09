@@ -58,9 +58,13 @@ window, a range of nights, lodging type, travellers and an optional all-in budge
 Results are cards with the breakdown and the booking links (flight, stay portal,
 Google Hotels, getting to the airport, airport to town), red/black.
 
+`one card per city` keeps the cheapest trip for each destination instead of showing the same
+city three times with different dates. Fares are cached on disk for 30 minutes, so a second
+search in the same window answers from disk instead of paying nine requests again.
+
 ## Not done yet
 
 - a second carrier: Ryanair has no base at Florence, so FLR never has fares (the
   trip still shows up via Pisa and Bologna)
 - the APK has not been installed on a phone yet
-- cache does not survive the app being closed
+- hotel results are not cached on disk (fares are)

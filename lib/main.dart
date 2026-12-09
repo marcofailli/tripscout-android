@@ -5,6 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:path_provider/path_provider.dart';
+
+import 'core/cache.dart';
 import 'core/engine.dart';
 import 'core/geo.dart';
 import 'core/hotels.dart';
@@ -69,12 +72,14 @@ class _SearchPageState extends State<SearchPage> {
   final Set<String> _lodging = {'any'};
   int _adults = 1;
   bool _running = false;
+  bool _onePerCity = true;
   String _status = '';
   List<TripOption> _options = const [];
   SearchStats? _stats;
   String? _error;
 
   AirportTable? _airports;
+  DiskCache? _disk;
   List<Destination> _destinations = const [];
 
   @override
@@ -84,6 +89,12 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   Future<void> _loadAssets() async {
+    try {
+      final dir = await getApplicationSupportDirectory();
+      _disk = DiskCache(File('${dir.path}/tripscout-cache.json'));
+    } catch (_) {
+      _disk = null;
+    }
     final airportBytes = await rootBundle.load('assets/airports.csv.gz');
     final citiesRaw = await rootBundle.loadString('assets/cities.json');
     final rows = jsonDecode(citiesRaw) as List;
@@ -165,6 +176,7 @@ class _SearchPageState extends State<SearchPage> {
         airports: _airports!,
         get: _get,
         post: _post,
+        disk: _disk,
         onProgress: (stage) {
           if (mounted) setState(() => _status = stage);
         },
@@ -318,10 +330,35 @@ class _SearchPageState extends State<SearchPage> {
               ),
             ),
           if (_stats != null) _statsLine(_stats!),
-          for (final option in _options) _optionCard(option),
+          if (_options.length > 1)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Row(
+                children: [
+                  const Text('one card per city', style: TextStyle(fontSize: 12)),
+                  const Spacer(),
+                  Switch(
+                    value: _onePerCity,
+                    onChanged: (value) => setState(() => _onePerCity = value),
+                  ),
+                ],
+              ),
+            ),
+          for (final option in _shown()) _optionCard(option),
         ],
       ),
     );
+  }
+
+  List<TripOption> _shown() {
+    if (!_onePerCity) return _options;
+    final best = <String, TripOption>{};
+    for (final option in _options) {
+      final current = best[option.destination.city];
+      if (current == null || option.total < current.total) best[option.destination.city] = option;
+    }
+    final list = best.values.toList()..sort((a, b) => a.total.compareTo(b.total));
+    return list;
   }
 
   Widget _section(String title, String hint) => Padding(

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'fares.dart';
 import 'geo.dart';
+import 'cache.dart';
 import 'hotels.dart';
 
 /// Una citta' candidata, con gli aeroporti che la servono.
@@ -191,6 +192,7 @@ class Engine {
     this.hotelConcurrency = 1,
     this.googleInterval = const Duration(milliseconds: 1200),
     this.onProgress,
+    this.disk,
   })  : hotelCache = hotelCache ?? TtlCache<StaySearch>(const Duration(hours: 6)),
         fareCache = fareCache ?? TtlCache<List<RoundTripFare>>(const Duration(minutes: 30));
 
@@ -215,6 +217,10 @@ class Engine {
 
   /// Avanzamento leggibile, per la UI: "rooms 3/10 · Budapest".
   final void Function(String stage)? onProgress;
+
+  /// Cache su disco (opzionale): le tariffe valgono mezz'ora, tenerle fra un
+  /// avvio e l'altro evita di ripagare 9 richieste per la stessa ricerca.
+  final DiskCache? disk;
 
   final Map<String, DateTime> _lastByHost = {};
 
@@ -286,6 +292,19 @@ class Engine {
         stats.cacheHits++;
         continue;
       }
+      final stored = await disk?.get<List>(cacheKey, const Duration(minutes: 30));
+      if (stored != null) {
+        final restored = [
+          for (final row in stored)
+            if (row is Map) RoundTripFare.fromJson(row.cast<String, dynamic>()),
+        ].whereType<RoundTripFare>().toList();
+        if (restored.isNotEmpty) {
+          fareCache.put(cacheKey, restored);
+          tripsByOrigin[code] = restored;
+          stats.cacheHits++;
+          continue;
+        }
+      }
       try {
         final client = RyanairFares((uri) => _guarded(() => get(uri), stats, host: 'ryanair'));
         final collected = <String, RoundTripFare>{};
@@ -308,6 +327,7 @@ class Engine {
         }
         final trips = collected.values.toList()..sort((a, b) => a.price.compareTo(b.price));
         fareCache.put(cacheKey, trips);
+        await disk?.put(cacheKey, [for (final trip in trips) trip.toJson()]);
         tripsByOrigin[code] = trips;
       } catch (error) {
         stats.errors.add('fares $code: $error');
