@@ -415,6 +415,7 @@ class _SearchPageState extends State<SearchPage> {
         child: Text(
           '${stats.candidates} candidates · ${stats.fareRequests} fare calls · '
           '${stats.googleChecks} real fares (${stats.googleWins} cheaper elsewhere) · '
+          '${stats.googleGaps} from other airports · '
           '${stats.hotelRequests} hotel calls · ${stats.cacheHits} cached · '
           '${(stats.elapsed.inMilliseconds / 1000).toStringAsFixed(0)} s'
           '${stats.hotelBlocked > 0 ? " · Google throttled ${stats.hotelBlocked}x" : ""}',
@@ -446,7 +447,9 @@ class _SearchPageState extends State<SearchPage> {
                     style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
               ],
             ),
-            Text('${option.dates} · from ${option.originAirport} · ${option.carrier}',
+            Text(
+                '${option.dates} · from ${option.originAirport} · ${option.carrier}'
+                '${option.twoOneWays ? " · two one-way tickets" : ""}',
                 style: TextStyle(fontSize: 11, color: Colors.white.withValues(alpha: 0.55))),
             const SizedBox(height: 8),
             Text(

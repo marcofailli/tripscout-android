@@ -39,6 +39,7 @@ class TripOption {
     required this.stayKind,
     this.carrier = 'Ryanair',
     this.carrierHint,
+    this.twoOneWays = false,
     this.currency = 'EUR',
     this.airlines = const [],
   });
@@ -57,6 +58,7 @@ class TripOption {
   final String stayKind;
   final String carrier;
   final String? carrierHint;
+  final bool twoOneWays;
   final String currency;
   final List<String> airlines;
 
@@ -102,6 +104,7 @@ class Query {
     this.budgetTotal,
     this.maxHotelLookups = 14,
     this.googleChecks = 6,
+    this.googleGapCities = 4,
     this.top = 10,
     this.datePairsPerCity = 2,
     this.windowSlices = 3,
@@ -125,6 +128,10 @@ class Query {
   /// Quante candidate della shortlist verificare su Google Flights: ogni
   /// controllo e' una pagina intera (~1 MB), quindi si fa sulle migliori sei.
   final int googleChecks;
+
+  /// Quante citta' provare su un aeroporto che Ryanair non serve (Firenze):
+  /// due tratte singole per citta', quindi il conto va tenuto basso.
+  final int googleGapCities;
   final int top;
   final int datePairsPerCity;
 
@@ -140,6 +147,7 @@ class SearchStats {
   int hotelBlocked = 0;
   int googleChecks = 0;
   int googleWins = 0;
+  int googleGaps = 0;
 
   /// Blocchi **di fila**: un successo azzera il conto, altrimenti un paio di
   /// pagine vuote sparse fermerebbero una ricerca che stava andando bene.
@@ -160,6 +168,7 @@ class SearchStats {
         'hotel_requests': hotelRequests,
         'google_checks': googleChecks,
         'google_wins': googleWins,
+        'google_gaps': googleGaps,
         'hotel_blocked': hotelBlocked,
         'hotel_streak': hotelStreak,
         'hotel_records': hotelRecords,
@@ -417,8 +426,8 @@ class Engine {
     candidates.sort((a, b) => a.flight.compareTo(b.flight));
     // 2.5 Google Flights conosce tutte le compagnie: se su quella rotta, a
     //     quelle date, qualcuno vola piu' economico di Ryanair, vince lui.
+    final google = GoogleFlights(get, minInterval: googleInterval);
     if (query.googleChecks > 0) {
-      final google = GoogleFlights(get, minInterval: googleInterval);
       var checked = 0;
       for (final candidate in shortlist) {
         if (checked >= query.googleChecks) break;
@@ -448,6 +457,53 @@ class Engine {
           stats.errors.add('google ${candidate.destination.city}: $error');
         }
         checked++;
+      }
+    }
+
+    // 2.6 Aeroporti che Ryanair non serve, Firenze per primo: li' il volo si
+    //     compra in due tratte singole, e lo si dice. Le date sono le stesse
+    //     della candidate Ryanair, cosi' il confronto e' onesto.
+    final gapOrigins = origins
+        .where((o) => (tripsByOrigin[o.airport.iata] ?? const []).isEmpty)
+        .toList();
+    if (gapOrigins.isNotEmpty && query.googleGapCities > 0) {
+      final gapOrigin = gapOrigins.first;
+      for (final seed in shortlist.take(query.googleGapCities).toList()) {
+        onProgress?.call(
+            'also from ${gapOrigin.airport.iata}: ${seed.destination.city}');
+        try {
+          final out = await google.cheapest(
+            from: gapOrigin.airport.iata,
+            to: seed.trip.destination,
+            depart: seed.depart,
+            adults: query.adults,
+          );
+          if (out == null) continue;
+          final back = await google.cheapest(
+            from: seed.trip.destination,
+            to: gapOrigin.airport.iata,
+            depart: seed.ret,
+            adults: query.adults,
+          );
+          if (back == null) continue;
+          final candidate = _Candidate(
+            seed.destination,
+            RoundTripFare(
+              origin: gapOrigin.airport.iata,
+              destination: seed.trip.destination,
+              depart: seed.depart,
+              ret: seed.ret,
+              price: out.price + back.price,
+              currency: 'EUR',
+            ),
+          )
+            ..carrier = out.carrier == back.carrier ? out.carrier : '${out.carrier} + ${back.carrier}'
+            ..twoOneWays = true;
+          shortlist.add(candidate);
+          stats.googleGaps++;
+        } catch (error) {
+          stats.errors.add('google gap ${seed.destination.city}: $error');
+        }
       }
     }
 
@@ -566,6 +622,7 @@ class Engine {
       stayKind: stay.kind,
       carrier: candidate.carrier,
       carrierHint: candidate.carrierHint,
+      twoOneWays: candidate.twoOneWays,
       airlines: const ['low-cost'],
     );
   }
@@ -634,6 +691,9 @@ class _Candidate {
 
   /// Compagnia diversa trovata da Google, piu' economica su una tratta sola.
   String? carrierHint;
+
+  /// true quando il prezzo e' la somma di due biglietti di sola andata.
+  bool twoOneWays = false;
 
   double get flight => trip.price;
   DateTime get depart => trip.depart;
