@@ -64,6 +64,10 @@ Google Hotels, getting to the airport, airport to town), red/black.
 city three times with different dates. Fares are cached on disk for 30 minutes, so a second
 search in the same window answers from disk instead of paying nine requests again.
 
+Two flight sources: Ryanair for full round trips, Google Flights (all carriers) for a
+one-way market probe on each shortlisted route and for airports Ryanair does not serve
+(Florence), where the trip is assembled from two one-way tickets and labelled as such.
+
 ## Not done yet
 
 - a second carrier: Ryanair has no base at Florence, so FLR never has fares (the

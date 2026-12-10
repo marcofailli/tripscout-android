@@ -36,11 +36,22 @@ arrivare in aeroporto e per andare dall'aeroporto in centro.
 
 ## Cose da sapere (i limiti veri)
 
-- **I voli sono di Ryanair.** È l'unica compagnia che risponde senza chiavi API.
+- **I voli vengono da due posti**: Ryanair (andata e ritorno, tutte le destinazioni
+  che serve) e **Google Flights**, che conosce tutte le compagnie. Google però,
+  senza Javascript, risponde solo sulle tratte singole: quindi da lì arriva il
+  controllo di mercato ("Wizz vola PSA→BUD da 19 €") e i viaggi dagli aeroporti
+  che Ryanair non serve (Firenze), montati con **due biglietti di sola andata** —
+  e la carta lo scrive, perché due biglietti separati non sono un unico volo.
+- **Ryanair resta l'unica compagnia "completa".**
   Firenze non è una sua base, quindi da Prato i voli partono da Pisa o Bologna.
   Wizz Air, easyJet e Transavia sono state provate: le loro pagine non
   rispondono più a un programma (404 e Cloudflare), non è una cosa che si
   aggiusta in una notte.
+- **Gli appartamenti si trovano con Google Hotels** (modalità case vacanza). Airbnb,
+  Booking e Hostelworld sono state provate: Airbnb tiene i risultati dietro una
+  chiamata con un codice che cambia a ogni aggiornamento del sito, Booking
+  risponde con una pagina di attesa, Hostelworld ha cambiato indirizzi. Non è
+  roba che si aggiusta in una sera.
 - **Gli hotel vengono da Google Hotels** e valgono **solo se la citazione riporta
   le date che hai chiesto**. Se Google risponde con un prezzo di un'altra notte,
   l'app lo butta invece di usarlo: un 19 € di una notte su una richiesta di

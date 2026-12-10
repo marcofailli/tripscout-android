@@ -553,13 +553,14 @@ class Engine {
       // meglio fermarsi e dirlo che continuare a chiedere a vuoto.
       if (stats.hotelStreak >= 3) return null;
       try {
+        final apartmentsOnly = query.lodging.contains('apartment') && query.lodging.length == 1;
         final (url, body) = buildHotelRequest(
           candidate.destination.city,
           candidate.depart,
           candidate.ret,
           adults: query.adults,
           rooms: query.rooms,
-          entireHome: query.lodging.contains('apartment') && query.lodging.length == 1,
+          entireHome: apartmentsOnly,
         );
         var text = await _guarded(() => post(url, body, requestHeaders), stats,
             host: 'google', interval: googleInterval);
@@ -579,7 +580,10 @@ class Engine {
           }
         }
         stats.hotelStreak = 0;
-        search = parseStays(text, checkIn: candidate.depart, checkOut: candidate.ret);
+        search = parseStays(text,
+            checkIn: candidate.depart,
+            checkOut: candidate.ret,
+            rentalsMode: apartmentsOnly);
         if (search.records == 0) {
           stats.errors.add(
               'hotel ${candidate.destination.city} ${isoDate(candidate.depart)}: pagina senza strutture (${text.length} byte)');

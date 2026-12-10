@@ -39,6 +39,18 @@ void main() {
     });
   });
 
+  group('tipo di alloggio', () {
+    test('senza categoria, in modalita case vacanza, e un appartamento', () {
+      expect(classifyStay([], rentalsMode: false), 'other');
+      expect(classifyStay([], rentalsMode: true), 'apartment');
+    });
+
+    test('gli ostelli restano ostelli anche in modalita case vacanza', () {
+      final hostel = classifyStay(['hostel'], rentalsMode: true);
+      expect(hostel, 'hostel');
+    });
+  });
+
   group('cache degli hotel', () {
     test('una struttura sopravvive al giro su disco', () {
       final original = StaySearch([
