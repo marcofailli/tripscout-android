@@ -31,11 +31,20 @@ void main() {
       expect(hotel.url, contains('group_adults=2'));
     });
 
-    test('i mezzi pubblici partono da casa e finiscono in aeroporto', () {
+    test('i mezzi pubblici fanno andata e ritorno: casa, aeroporto, casa', () {
       final url = booking.groundLink('Agerola', 'NAP');
-      expect(Uri.parse(url).queryParameters['origin'], 'Agerola');
-      expect(Uri.parse(url).queryParameters['destination'], contains('NAP airport'));
+      final params = Uri.parse(url).queryParameters;
+      expect(params['origin'], 'Agerola');
+      expect(params['destination'], 'Agerola'); // si torna a casa
+      expect(params['waypoints'], contains('NAP airport'));
       expect(url, contains('travelmode=transit'));
+    });
+
+    test('anche aeroporto-citta\' e\' andata e ritorno', () {
+      final params = Uri.parse(booking.transferLink('NAP', 'Naples')).queryParameters;
+      expect(params['origin'], contains('NAP airport'));
+      expect(params['destination'], contains('NAP airport'));
+      expect(params['waypoints'], 'Naples');
     });
   });
 

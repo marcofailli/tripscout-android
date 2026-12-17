@@ -96,7 +96,9 @@ Never invent a city the traveller did not mention. If the sentence says "in Euro
     // non entra (niente allucinazioni).
     final airports = <String>{};
     for (final name in (json['cities'] as List? ?? const [])) {
-      final match = _matchCity('$name', catalog);
+      // Solo fra i paesi che il modello stesso ha indicato: senza questo
+      // "Lubiana" andava a finire su un aeroporto che c'entrava niente.
+      final match = _matchCity('$name', catalog, countries: countries);
       if (match != null) airports.addAll(match.airports);
     }
 
@@ -137,20 +139,24 @@ Never invent a city the traveller did not mention. If the sentence says "in Euro
     return trimmed.substring(start + 1, end).trim();
   }
 
-  static Destination? _matchCity(String name, List<Destination> catalog) {
+  static Destination? _matchCity(String name, List<Destination> catalog,
+      {Set<String> countries = const {}}) {
     final wanted = _fold(name);
     if (wanted.isEmpty) return null;
-    for (final destination in catalog) {
+    final pool = countries.isEmpty
+        ? catalog
+        : catalog.where((d) => countries.contains(d.country)).toList();
+    for (final destination in pool) {
       if (_fold(destination.city) == wanted) return destination;
     }
-    for (final destination in catalog) {
+    for (final destination in pool) {
       final city = _fold(destination.city);
       if (city.contains(wanted) && wanted.length >= 4) return destination;
     }
     // "Barcellona" contro "Barcelona": una lettera di differenza non deve
     // impedire di trovare la citta'.
     if (wanted.length >= 5) {
-      for (final destination in catalog) {
+      for (final destination in pool) {
         final city = _fold(destination.city);
         if ((city.length - wanted.length).abs() <= 2 && _distance(city, wanted) <= 2) {
           return destination;

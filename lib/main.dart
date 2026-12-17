@@ -260,10 +260,15 @@ class _SearchPageState extends State<SearchPage> {
           // il modello e' un lusso, non un requisito: si va avanti col locale
         }
       }
-      final destinations = _catalog!.where(
+      var destinations = _catalog!.where(
         countries: intent.countries,
         airports: intent.airports,
       );
+      // Se la città nominata non esiste fra gli aeroporti, non si butta via
+      // tutto: restano i paesi (es. "Lubiana" -> tutta la Slovenia).
+      if (destinations.isEmpty && intent.airports.isNotEmpty) {
+        destinations = _catalog!.where(countries: intent.countries);
+      }
       if (destinations.isEmpty) {
         setState(() {
           _running = false;
@@ -483,14 +488,33 @@ class _SearchPageState extends State<SearchPage> {
             style: FilledButton.styleFrom(backgroundColor: _red, minimumSize: const Size.fromHeight(46)),
             child: Text(_running ? 'searching…' : 'find the trip'),
           ),
-          if (_status.isNotEmpty)
+          if (_running || _status.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 10),
-              child: Row(children: [
-                const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
-                const SizedBox(width: 10),
-                Expanded(child: Text(_status, style: TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: 0.6)))),
-              ]),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (_running)
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(3),
+                      child: const LinearProgressIndicator(
+                        minHeight: 3,
+                        backgroundColor: Color(0xFF232C38),
+                        color: _red,
+                      ),
+                    ),
+                  const SizedBox(height: 10),
+                  Row(children: [
+                    if (_running) const _ThinkingDots(),
+                    if (!_running) const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(_status,
+                          style: TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: 0.6))),
+                    ),
+                  ]),
+                ],
+              ),
             ),
           if (_error != null)
             Padding(
@@ -640,8 +664,8 @@ class _SearchPageState extends State<SearchPage> {
                     option.originAirport, option.destination.airports.first, option.depart, option.ret)),
                 _linkChip(portal.label, portal.url),
                 _linkChip('google hotels', booking.googleHotelsLink(option.stayName, option.destination.city)),
-                _linkChip('to the airport', booking.groundLink(_home.text.trim(), option.originAirport)),
-                _linkChip('airport → town', booking.transferLink(option.originAirport, option.destination.city)),
+                _linkChip('home ↔ airport', booking.groundLink(_home.text.trim(), option.originAirport)),
+                _linkChip('airport ↔ town', booking.transferLink(option.originAirport, option.destination.city)),
               ],
             ),
           ],
@@ -716,5 +740,57 @@ class WebViewScraper implements WebScraper {
       }
     }
     return '';
+  }
+}
+
+
+/// I tre puntini che saltellano mentre l'app cerca: piccolo, ma dice
+/// "sto lavorando" anche nei secondi in cui non arriva nessuna riga nuova.
+class _ThinkingDots extends StatefulWidget {
+  const _ThinkingDots();
+
+  @override
+  State<_ThinkingDots> createState() => _ThinkingDotsState();
+}
+
+class _ThinkingDotsState extends State<_ThinkingDots> with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1100),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) {
+        final t = _controller.value * 3;
+        final weights = List<double>.generate(3, (i) {
+          final wave = (t - i).abs();
+          return wave < 1 ? 1.0 - wave * 0.75 : 0.35;
+        });
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final opacity in weights)
+              Container(
+                width: 6,
+                height: 6,
+                margin: const EdgeInsets.only(right: 4),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: _red.withValues(alpha: opacity),
+                ),
+              ),
+          ],
+        );
+      },
+    );
   }
 }

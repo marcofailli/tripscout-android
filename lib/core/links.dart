@@ -44,13 +44,17 @@ String airbnbLink(String city, DateTime checkIn, DateTime checkOut, int adults) 
   return (label: 'booking.com', url: bookingLink(name, city, checkIn, checkOut, adults));
 }
 
+/// Andata E ritorno: Google Maps fa il giro casa -> aeroporto -> casa
+/// mettendo l'aeroporto come tappa e la casa anche come destinazione.
 String groundLink(String homeTown, String airportIata) =>
     'https://www.google.com/maps/dir/?api=1&origin=${Uri.encodeQueryComponent(homeTown)}'
-    '&destination=${Uri.encodeQueryComponent('$airportIata airport')}&travelmode=transit';
+    '&destination=${Uri.encodeQueryComponent(homeTown)}'
+    '&waypoints=${Uri.encodeQueryComponent('$airportIata airport')}&travelmode=transit';
 
 String transferLink(String airportIata, String city) =>
     'https://www.google.com/maps/dir/?api=1&origin=${Uri.encodeQueryComponent('$airportIata airport')}'
-    '&destination=${Uri.encodeQueryComponent(city)}&travelmode=transit';
+    '&destination=${Uri.encodeQueryComponent('$airportIata airport')}'
+    '&waypoints=${Uri.encodeQueryComponent(city)}&travelmode=transit';
 
 String _iso(DateTime day) =>
     '${day.year.toString().padLeft(4, '0')}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}';

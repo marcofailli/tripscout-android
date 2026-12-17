@@ -10,6 +10,7 @@ const Map<String, String> _cityAliases = {
   'BVA': 'Paris', 'NYO': 'Stockholm', 'TRF': 'Oslo', 'HHN': 'Frankfurt',
   'CRL': 'Brussels', 'NRN': 'Düsseldorf', 'TSF': 'Venice', 'BGY': 'Milan',
   'PIK': 'Glasgow', 'FKB': 'Karlsruhe', 'FMM': 'Memmingen',
+  'LJU': 'Ljubljana', 'TRS': 'Trieste', 'BLQ': 'Bologna', 'PSA': 'Pisa',
 };
 
 /// "Treviso (TV)", "London, Essex", "Sandefjord(Torp)" -> "Treviso",
