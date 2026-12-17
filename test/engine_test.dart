@@ -4,6 +4,24 @@ import 'dart:io' show GZipCodec;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tripscout_app/core/engine.dart';
 import 'package:tripscout_app/core/geo.dart';
+import 'package:tripscout_app/core/web_lodging.dart';
+
+/// Fa finta di essere la WebView: risponde con quello che le si dice.
+class _FakeWeb implements WebScraper {
+  _FakeWeb({this.booking = '', this.airbnb = ''});
+
+  final String booking;
+  final String airbnb;
+  int calls = 0;
+
+  @override
+  Future<String> scrape(String url, String js) async {
+    calls++;
+    if (url.contains('booking.com')) return booking;
+    if (url.contains('airbnb')) return airbnb;
+    return '';
+  }
+}
 
 AirportTable _table() {
   final csv = [
@@ -203,5 +221,73 @@ void main() {
     ));
     expect(result.options, isEmpty);
     expect(result.stats.notes.any((n) => n.contains('no low-cost fare')), isTrue);
+  });
+
+  test('la camera puo\' arrivare da Booking o Airbnb, se costa meno', () async {
+    final web = _FakeWeb(
+      booking: jsonEncode([
+        {'name': 'Cheap Hostel', 'price': '€ 45', 'score': ''},
+      ]),
+      airbnb: jsonEncode([
+        {'name': 'Appartamento ⋅ Centro', 'price': '90 € in totale', 'href': '/rooms/1'},
+      ]),
+    );
+    final engine = Engine(
+      airports: _table(),
+      get: (uri) async => _faresJson(),
+      post: (uri, body, headers) async => _hotelPayload(
+          name: 'Hostel PULSE', start: [2026, 12, 11], end: [2026, 12, 14], nights: 3, total: 150),
+      minInterval: Duration.zero,
+      web: WebLodging(web),
+    );
+    final result = await engine.search(Query(
+      homeLabel: 'Prato',
+      lat: 43.8777,
+      lon: 11.0969,
+      destinations: const [Destination(city: 'Budapest', airports: ['BUD'], country: 'HU', transfer: 7)],
+      windowStart: DateTime(2026, 12, 9),
+      windowEnd: DateTime(2026, 12, 16),
+      nightsMin: 3,
+      nightsMax: 3,
+      top: 5,
+    ));
+
+    expect(result.stats.webCalls, 1);
+    expect(result.stats.webStays, 2); // Booking 45 + Airbnb 90
+    expect(result.options.first.stayName, 'Cheap Hostel');
+    expect(result.options.first.stay, 45.0);
+    expect(result.options.first.staySource, 'booking');
+    expect(web.calls, 2); // Booking e Airbnb
+  });
+
+  test('se Booking e Airbnb costano di piu\' resta Google', () async {
+    final web = _FakeWeb(
+      booking: jsonEncode([
+        {'name': 'Hotel Caro', 'price': '€ 400', 'score': ''},
+      ]),
+    );
+    final engine = Engine(
+      airports: _table(),
+      get: (uri) async => _faresJson(),
+      post: (uri, body, headers) async => _hotelPayload(
+          name: 'Hostel PULSE', start: [2026, 12, 11], end: [2026, 12, 14], nights: 3, total: 150),
+      minInterval: Duration.zero,
+      web: WebLodging(web),
+    );
+    final result = await engine.search(Query(
+      homeLabel: 'Prato',
+      lat: 43.8777,
+      lon: 11.0969,
+      destinations: const [Destination(city: 'Budapest', airports: ['BUD'], country: 'HU', transfer: 7)],
+      windowStart: DateTime(2026, 12, 9),
+      windowEnd: DateTime(2026, 12, 16),
+      nightsMin: 3,
+      nightsMax: 3,
+      top: 5,
+    ));
+
+    expect(result.options.first.stayName, 'Hostel PULSE');
+    expect(result.options.first.staySource, 'google');
+    expect(result.stats.webWins, 0);
   });
 }

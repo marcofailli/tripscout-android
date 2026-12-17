@@ -53,6 +53,8 @@ class Stay {
     this.currency = 'EUR',
     this.quotedIn,
     this.quotedOut,
+    this.source = 'google',
+    this.link = '',
   });
 
   final String name;
@@ -64,6 +66,12 @@ class Stay {
   final String currency;
   final DateTime? quotedIn;
   final DateTime? quotedOut;
+
+  /// Chi l'ha detto: google, booking, airbnb.
+  final String source;
+
+  /// Pagina dell'alloggio, quando il sito la da' (Airbnb: /rooms/123).
+  final String link;
 
   bool get usable => totalPrice != null && totalPrice! > 0;
 
@@ -77,6 +85,8 @@ class Stay {
         'currency': currency,
         'in': quotedIn?.toIso8601String(),
         'out': quotedOut?.toIso8601String(),
+        'source': source,
+        'link': link,
       };
 
   static Stay? fromJson(Map<String, dynamic> json) {
@@ -93,6 +103,8 @@ class Stay {
       currency: '${json['currency'] ?? 'EUR'}',
       quotedIn: DateTime.tryParse('${json['in']}'),
       quotedOut: DateTime.tryParse('${json['out']}'),
+      source: '${json['source'] ?? 'google'}',
+      link: '${json['link'] ?? ''}',
     );
   }
 

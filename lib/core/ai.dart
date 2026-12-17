@@ -13,9 +13,8 @@ class AiConfig {
 
   bool get ready => key.isNotEmpty && model.isNotEmpty && baseUrl.isNotEmpty;
 
-  static const String defaultBaseUrl =
-      'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
-  static const String defaultModel = 'gemini-2.5-flash';
+  static const String defaultBaseUrl = 'https://opencode.ai/zen/go/v1/chat/completions';
+  static const String defaultModel = 'deepseek-v4.1-flash-fast';
 
   Map<String, String> toJson() => {'key': key, 'model': model, 'baseUrl': baseUrl};
 
@@ -34,6 +33,10 @@ class AiInterpreter {
 
   final Future<String> Function(Uri url, String body, Map<String, String> headers) post;
   final AiConfig config;
+
+  /// Identifica questa conversazione verso il fornitore (riusato per il
+  /// prompt caching). Non e' un segreto.
+  String sessionId = 'tripscout-intent-0001';
 
   static const String _system = '''
 You read a traveller's wish (Italian or English) and turn it into JSON.
@@ -71,6 +74,10 @@ Never invent a city the traveller did not mention. If the sentence says "in Euro
       {
         'Authorization': 'Bearer ${config.key}',
         'Content-Type': 'application/json',
+        // OpenCode Go vuole un client che si presenti e una sessione stabile:
+        // senza questi due header risponde 400 "MissingSessionID".
+        'User-Agent': 'tripscout-android/0.1',
+        'x-opencode-session': sessionId,
       },
     );
     final decoded = jsonDecode(reply);

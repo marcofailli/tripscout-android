@@ -33,6 +33,21 @@ best: Budapest  2027-01-11 → 2027-01-15 (3 nights)  from BLQ
    (bait listings at 1–3 EUR/night) are dropped against the median.
 4. **Ranking** — flight + stay + ground + airport transfer, with budget and
    lodging-type filters applied before ranking.
+5. **Booking and Airbnb** — on the top 3 towns the app also asks Booking.com and
+   Airbnb for a room on the same dates. Neither answers a plain HTTP request:
+   Booking returns a 202 JavaScript challenge, Airbnb's server HTML carries an
+   empty `searchResults`. They answer a real browser, so the app keeps a hidden
+   WebView (1280×1800, off screen, desktop user agent — with a phone user agent
+   Airbnb serves a different page without the cards), loads the search, waits for
+   the cards and reads name and total price from the DOM. The cheapest stay across
+   Google, Booking and Airbnb wins, and the card says `via booking` / `via airbnb`.
+   Each page costs 5–10 s, which is why it is limited to the first few towns.
+
+With an API key (top-right icon, or `--dart-define=AI_KEY=...` at build time) the
+"where to" sentence is also read by a language model (OpenCode Go by default:
+`https://opencode.ai/zen/go/v1/chat/completions`, model
+`deepseek-v4.1-flash-fast`; it wants a `User-Agent` that names the client and a
+stable `x-opencode-session` header).
 
 ## What it refuses to do
 
@@ -84,7 +99,8 @@ table, so it cannot invent one. Without a key everything still works.
 
 ## Not done yet
 
-- a second carrier: Ryanair has no base at Florence, so FLR never has fares (the
-  trip still shows up via Pisa and Bologna)
-- the APK has not been installed on a phone yet
-- hotel results are not cached on disk (fares are)
+- Booking and Airbnb go through a hidden WebView: the code and the parsers are
+  tested with fixtures, but the WebView itself has not yet run on a phone
+- the build is arm64 only (the phone it was made for is arm64)
+- Google Flights answers one-way only without JavaScript, so an airport Ryanair
+  does not serve gets a trip made of two separate one-way tickets, not one ticket

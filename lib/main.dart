@@ -1,5 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+
+import 'package:webview_flutter/webview_flutter.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
@@ -17,6 +20,7 @@ import 'core/geo.dart';
 import 'core/hotels.dart';
 import 'core/links.dart' as booking;
 import 'core/place.dart';
+import 'core/web_lodging.dart';
 
 const Color _red = Color(0xFFE9484D);
 const Color _ink = Color(0xFF0E1218);
@@ -76,6 +80,9 @@ class _SearchPageState extends State<SearchPage> {
   late DateTime _to = DateTime.now().add(const Duration(days: 40));
   final Set<String> _lodging = {'any'};
   AiConfig _ai = const AiConfig();
+  WebViewController? _web;
+  WebViewScraper? _scraper;
+  WebLodging? _webLodging;
   int _adults = 1;
   bool _running = false;
   bool _onePerCity = true;
@@ -87,6 +94,7 @@ class _SearchPageState extends State<SearchPage> {
   /// Per le prove da riga di comando: `--dart-define=AUTO=Prato` compila e
   /// lancia la ricerca da sola. Non cambia nulla quando non e' impostata.
   static const String _autoTown = String.fromEnvironment('AUTO');
+  static const String _bakedKey = String.fromEnvironment('AI_KEY');
 
   AirportTable? _airports;
   DiskCache? _disk;
@@ -95,6 +103,21 @@ class _SearchPageState extends State<SearchPage> {
   @override
   void initState() {
     super.initState();
+    // Su un telefono la WebView c'e'; nei test (che girano sul computer)
+    // no, e li' Booking e Airbnb restano fuori: si usa solo Google.
+    try {
+      _web = WebViewController()
+        ..setJavaScriptMode(JavaScriptMode.unrestricted)
+        // Un browser da computer: con lo user agent di un telefono Airbnb
+        // serve una pagina diversa, senza le schede che sappiamo leggere.
+        ..setUserAgent('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 '
+            '(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36');
+      _scraper = WebViewScraper(_web!);
+      _webLodging = WebLodging(_scraper!);
+    } catch (_) {
+      _web = null;
+      _webLodging = null;
+    }
     _loadAssets();
   }
 
@@ -104,6 +127,10 @@ class _SearchPageState extends State<SearchPage> {
       final saved = prefs.getString('tripscout-ai');
       if (saved != null && saved.isNotEmpty) {
         _ai = AiConfig.fromJson(jsonDecode(saved) as Map<String, dynamic>);
+      } else if (_bakedKey.isNotEmpty) {
+        // Chiave messa in fase di compilazione (--dart-define=AI_KEY=...):
+        // cosi' l'app funziona appena installata senza doverla digitare.
+        _ai = const AiConfig(key: _bakedKey, model: AiConfig.defaultModel, baseUrl: AiConfig.defaultBaseUrl);
       }
     } catch (_) {
       // senza preferenze resta il parser locale
@@ -216,6 +243,7 @@ class _SearchPageState extends State<SearchPage> {
         onProgress: (stage) {
           if (mounted) setState(() => _status = stage);
         },
+        web: _webLodging,
       );
       var intent = parseIntent(_where.text);
       // Se l'utente ha messo una chiave, il modello rilegge la frase e
@@ -385,7 +413,7 @@ class _SearchPageState extends State<SearchPage> {
           ),
         ],
       ),
-      body: ListView(
+      body: Stack(children: [ListView(
         padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),
         children: [
           _section('leaving from', 'any town on earth — the airports near it are looked up'),
@@ -491,6 +519,20 @@ class _SearchPageState extends State<SearchPage> {
           for (final option in _shown()) _optionCard(option),
         ],
       ),
+      // Il browserino invisibile che apre Booking e Airbnb: due pixel in un
+      // angolo, trasparente, non prende tocchi. Serve solo a far girare il
+      // Javascript di quei siti, che da linea di comando non rispondono.
+      if (_web != null)
+        Positioned(
+          // Fuori dallo schermo, non trasparente: su Android una WebView
+          // sotto Opacity si disegna lo stesso e coprirebbe l'app.
+          left: -1300,
+          top: 0,
+          width: 1280,
+          height: 1800,
+          child: IgnorePointer(child: WebViewWidget(controller: _web!)),
+        ),
+    ]),
     );
   }
 
@@ -579,7 +621,8 @@ class _SearchPageState extends State<SearchPage> {
             Text(
               '${option.flight.toStringAsFixed(0)} € flight + ${option.stay.toStringAsFixed(0)} € stay '
               '(${option.stayName}) + ${option.access.toStringAsFixed(0)} € getting there '
-              '+ ${option.transfer.toStringAsFixed(0)} € airport↔town',
+              '+ ${option.transfer.toStringAsFixed(0)} € airport↔town'
+              '${option.staySource == "google" ? "" : " · via ${option.staySource}"}',
               style: TextStyle(fontSize: 11.5, color: Colors.white.withValues(alpha: 0.75)),
             ),
             if (option.carrierHint != null) ...[
@@ -622,5 +665,55 @@ class _SearchPageState extends State<SearchPage> {
   static String _short(DateTime day) {
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     return '${day.day} ${months[day.month - 1]}';
+  }
+}
+
+/// La WebView travestita da WebScraper: apre la pagina, aspetta che il
+/// Javascript del sito abbia disegnato le schede, poi le legge.
+class WebViewScraper implements WebScraper {
+  WebViewScraper(this.controller) {
+    controller.setNavigationDelegate(NavigationDelegate(
+      onPageFinished: (_) {
+        final load = _load;
+        if (load != null && !load.isCompleted) load.complete();
+      },
+    ));
+  }
+
+  final WebViewController controller;
+  Completer<void>? _load;
+
+  /// Una richiesta alla volta: c'e' una WebView sola.
+  Future<void> _queue = Future<void>.value();
+
+  @override
+  Future<String> scrape(String url, String js) {
+    final result = _queue.then((_) => _scrape(url, js));
+    _queue = result.then((_) {}, onError: (_) {});
+    return result;
+  }
+
+  Future<String> _scrape(String url, String js) async {
+    final load = Completer<void>();
+    _load = load;
+    try {
+      await controller.loadRequest(Uri.parse(url));
+    } catch (_) {
+      return '';
+    }
+    await load.future.timeout(const Duration(seconds: 45), onTimeout: () {});
+    for (var attempt = 0; attempt < 25; attempt++) {
+      await Future<void>.delayed(Duration(milliseconds: attempt == 0 ? 1200 : 1000));
+      try {
+        final raw = await controller.runJavaScriptReturningResult(js);
+        var text = '$raw';
+        final decoded = jsonDecode(text);
+        if (decoded is String) text = decoded;
+        if (text.length > 4 && text != '[]') return text;
+      } catch (_) {
+        // pagina non ancora pronta, si riprova
+      }
+    }
+    return '';
   }
 }

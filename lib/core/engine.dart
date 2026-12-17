@@ -6,6 +6,7 @@ import 'geo.dart';
 import 'cache.dart';
 import 'google_flights.dart';
 import 'hotels.dart';
+import 'web_lodging.dart';
 
 /// Una citta' candidata, con gli aeroporti che la servono.
 class Destination {
@@ -39,6 +40,7 @@ class TripOption {
     required this.stayKind,
     this.carrier = 'Ryanair',
     this.carrierHint,
+    this.staySource = 'google',
     this.twoOneWays = false,
     this.currency = 'EUR',
     this.airlines = const [],
@@ -59,6 +61,9 @@ class TripOption {
   final String carrier;
   final String? carrierHint;
   final bool twoOneWays;
+
+  /// Dove e' stato trovato il prezzo piu' basso: google, booking, airbnb.
+  final String staySource;
   final String currency;
   final List<String> airlines;
 
@@ -105,6 +110,7 @@ class Query {
     this.maxHotelLookups = 14,
     this.googleChecks = 6,
     this.googleGapCities = 4,
+    this.webCities = 3,
     this.top = 10,
     this.datePairsPerCity = 2,
     this.windowSlices = 3,
@@ -132,6 +138,10 @@ class Query {
   /// Quante citta' provare su un aeroporto che Ryanair non serve (Firenze):
   /// due tratte singole per citta', quindi il conto va tenuto basso.
   final int googleGapCities;
+
+  /// Quante delle prime citta' cercare anche su Booking e Airbnb (WebView).
+  /// Zero = solo Google Hotels.
+  final int webCities;
   final int top;
   final int datePairsPerCity;
 
@@ -148,6 +158,9 @@ class SearchStats {
   int googleChecks = 0;
   int googleWins = 0;
   int googleGaps = 0;
+  int webCalls = 0;
+  int webStays = 0;
+  int webWins = 0;
 
   /// Blocchi **di fila**: un successo azzera il conto, altrimenti un paio di
   /// pagine vuote sparse fermerebbero una ricerca che stava andando bene.
@@ -169,6 +182,9 @@ class SearchStats {
         'google_checks': googleChecks,
         'google_wins': googleWins,
         'google_gaps': googleGaps,
+        'web_calls': webCalls,
+        'web_stays': webStays,
+        'web_wins': webWins,
         'hotel_blocked': hotelBlocked,
         'hotel_streak': hotelStreak,
         'hotel_records': hotelRecords,
@@ -231,6 +247,7 @@ class Engine {
     this.googleInterval = const Duration(milliseconds: 1200),
     this.onProgress,
     this.disk,
+    this.web,
   })  : hotelCache = hotelCache ?? TtlCache<StaySearch>(const Duration(hours: 6)),
         fareCache = fareCache ?? TtlCache<List<RoundTripFare>>(const Duration(minutes: 30));
 
@@ -255,6 +272,9 @@ class Engine {
 
   /// Avanzamento leggibile, per la UI: "rooms 3/10 · Budapest".
   final void Function(String stage)? onProgress;
+
+  /// Chi sa chiedere a Booking e Airbnb (la WebView del telefono).
+  final WebLodging? web;
 
   /// Cache su disco (opzionale): le tariffe valgono mezz'ora, tenerle fra un
   /// avvio e l'altro evita di ripagare 9 richieste per la stessa ricerca.
@@ -608,6 +628,39 @@ class Engine {
     final before = stays.length;
     stays = dropOutliers(stays, nights);
     stats.hotelDroppedOutlier += before - stays.length;
+
+    // 3.5 Booking e Airbnb, per le prime citta' della lista: passano da un
+    //     browser vero (WebView), che e' l'unico modo per farli rispondere.
+    final web = this.web;
+    if (web != null && query.webCities > 0 && stats.webCalls < query.webCities) {
+      stats.webCalls++;
+      try {
+        onProgress?.call('Booking & Airbnb · ${candidate.destination.city}');
+        final extra = await web.stays(
+          candidate.destination.city,
+          candidate.depart,
+          candidate.ret,
+          adults: query.adults,
+        ).timeout(const Duration(seconds: 90));
+        var usable = extra.where((s) => s.usable).toList();
+        if (!query.lodging.contains('any')) {
+          usable = usable.where((s) => query.lodging.contains(s.kind)).toList();
+        }
+        usable = dropOutliers(usable, nights);
+        stats.webStays += usable.length;
+        if (usable.isNotEmpty) {
+          final googleBest = stays.isEmpty ? null : stays.first.totalPrice;
+          stays.addAll(usable);
+          stays.sort((a, b) => (a.totalPrice ?? 0).compareTo(b.totalPrice ?? 0));
+          if (googleBest == null || stays.first.totalPrice! < googleBest) {
+            if (googleBest != null) stats.webWins++;
+          }
+        }
+      } catch (error) {
+        stats.errors.add('web ${candidate.destination.city}: $error');
+      }
+    }
+
     if (stays.isEmpty) return null;
     final stay = stays.first;
     final access = _accessFor(origins, candidate.trip.origin);
@@ -629,6 +682,7 @@ class Engine {
       carrier: candidate.carrier,
       carrierHint: candidate.carrierHint,
       twoOneWays: candidate.twoOneWays,
+      staySource: stay.source,
       airlines: const ['low-cost'],
     );
   }
