@@ -583,6 +583,7 @@ class _SearchPageState extends State<SearchPage> {
           '${stats.googleChecks} real fares (${stats.googleWins} cheaper elsewhere) · '
           '${stats.googleGaps} from other airports · '
           '${stats.hotelRequests} hotel calls · ${stats.cacheHits} cached · '
+          '${stats.webCalls} web checks (${stats.webStays} rooms) · '
           '${(stats.elapsed.inMilliseconds / 1000).toStringAsFixed(0)} s'
           '${stats.hotelBlocked > 0 ? " · Google throttled ${stats.hotelBlocked}x" : ""}',
           style: TextStyle(fontSize: 11, color: Colors.white.withValues(alpha: 0.4)),
