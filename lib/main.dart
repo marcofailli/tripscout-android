@@ -6,9 +6,13 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import 'core/ai.dart';
 import 'core/cache.dart';
+import 'core/catalog.dart';
 import 'core/engine.dart';
+import 'core/intent.dart';
 import 'core/geo.dart';
 import 'core/hotels.dart';
 import 'core/links.dart' as booking;
@@ -65,11 +69,13 @@ class SearchPage extends StatefulWidget {
 
 class _SearchPageState extends State<SearchPage> {
   final _home = TextEditingController(text: 'Prato');
+  final _where = TextEditingController(text: 'anywhere in Europe');
   final _budget = TextEditingController();
   RangeValues _nights = const RangeValues(2, 4);
   late DateTime _from = DateTime.now().add(const Duration(days: 12));
   late DateTime _to = DateTime.now().add(const Duration(days: 40));
   final Set<String> _lodging = {'any'};
+  AiConfig _ai = const AiConfig();
   int _adults = 1;
   bool _running = false;
   bool _onePerCity = true;
@@ -84,7 +90,7 @@ class _SearchPageState extends State<SearchPage> {
 
   AirportTable? _airports;
   DiskCache? _disk;
-  List<Destination> _destinations = const [];
+  DestinationCatalog? _catalog;
 
   @override
   void initState() {
@@ -94,6 +100,15 @@ class _SearchPageState extends State<SearchPage> {
 
   Future<void> _loadAssets() async {
     try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString('tripscout-ai');
+      if (saved != null && saved.isNotEmpty) {
+        _ai = AiConfig.fromJson(jsonDecode(saved) as Map<String, dynamic>);
+      }
+    } catch (_) {
+      // senza preferenze resta il parser locale
+    }
+    try {
       final dir = await getApplicationSupportDirectory();
       _disk = DiskCache(File('${dir.path}/tripscout-cache.json'));
     } catch (_) {
@@ -102,17 +117,17 @@ class _SearchPageState extends State<SearchPage> {
     final airportBytes = await rootBundle.load('assets/airports.csv.gz');
     final citiesRaw = await rootBundle.loadString('assets/cities.json');
     final rows = jsonDecode(citiesRaw) as List;
+    // Le 49 citta' restano solo per il prezzo del transfer aeroporto->centro
+    // che avevamo misurato; le destinazioni vere vengono dagli aeroporti.
+    final transfers = <String, double>{};
+    for (final row in rows) {
+      for (final code in (row['airports'] as List).cast<String>()) {
+        transfers[code] = (row['transfer'] as num).toDouble();
+      }
+    }
     setState(() {
       _airports = AirportTable.fromGzipBytes(airportBytes.buffer.asUint8List());
-      _destinations = [
-        for (final row in rows)
-          Destination(
-            city: row['city'] as String,
-            airports: (row['airports'] as List).cast<String>(),
-            country: '${row['country']}',
-            transfer: (row['transfer'] as num).toDouble(),
-          )
-      ];
+      _catalog = DestinationCatalog(_airports!, transfers: transfers);
     });
     if (_autoTown.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -202,12 +217,52 @@ class _SearchPageState extends State<SearchPage> {
           if (mounted) setState(() => _status = stage);
         },
       );
-      final budget = double.tryParse(_budget.text.replaceAll(',', '.'));
+      var intent = parseIntent(_where.text);
+      // Se l'utente ha messo una chiave, il modello rilegge la frase e
+      // riempie quello che il parser locale non capisce (aggettivi, "dove
+      // si mangia bene", citta' scritte in italiano...).
+      if (_ai.ready) {
+        setState(() => _status = 'asking the model what "${_where.text.trim()}" means…');
+        try {
+          final ai = AiInterpreter(post: _post, config: _ai);
+          final all = _catalog!.where();
+          final understood = await ai.interpret(_where.text, catalog: all);
+          intent = mergeIntent(intent, understood, _where.text);
+        } catch (error) {
+          // il modello e' un lusso, non un requisito: si va avanti col locale
+        }
+      }
+      final destinations = _catalog!.where(
+        countries: intent.countries,
+        airports: intent.airports,
+      );
+      if (destinations.isEmpty) {
+        setState(() {
+          _running = false;
+          _status = '';
+          _error = 'I do not know anywhere that matches "${_where.text.trim()}"';
+        });
+        return;
+      }
+      if (intent.nightsMin != null) {
+        _nights = RangeValues(
+          intent.nightsMin!.toDouble().clamp(1, 7),
+          (intent.nightsMax ?? intent.nightsMin!).toDouble().clamp(1, 7),
+        );
+      }
+      final monthWindow = _windowForMonths(intent.months);
+      if (monthWindow != null) {
+        _from = monthWindow.$1;
+        _to = monthWindow.$2;
+      }
+      final typedBudget = double.tryParse(_budget.text.replaceAll(',', '.'));
+      final budget = (typedBudget != null && typedBudget > 0) ? typedBudget : intent.maxTotal;
+      setState(() => _status = '${intent.summary} · ${destinations.length} towns');
       final result = await engine.search(Query(
         homeLabel: place.label,
         lat: place.lat,
         lon: place.lon,
-        destinations: _destinations,
+        destinations: destinations,
         windowStart: _from,
         windowEnd: _to,
         nightsMin: _nights.start.round(),
@@ -238,6 +293,65 @@ class _SearchPageState extends State<SearchPage> {
     }
   }
 
+  /// "a gennaio" o "estate" -> finestra di date: dal primo giorno del mese
+  /// all'ultimo dell'ultimo mese chiesto, saltando all'anno prossimo se
+  /// quel mese e' gia' passato.
+  (DateTime, DateTime)? _windowForMonths(List<int> months) {
+    if (months.isEmpty) return null;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    DateTime occurrence(int month) {
+      final thisYear = DateTime(today.year, month, 1);
+      return thisYear.isBefore(today) ? DateTime(today.year + 1, month, 1) : thisYear;
+    }
+    final sorted = [...months]..sort();
+    final first = occurrence(sorted.first);
+    var last = DateTime(first.year, sorted.last + 1, 0); // ultimo giorno del mese
+    if (last.isBefore(first)) last = DateTime(first.year + 1, sorted.last + 1, 0);
+    final to = last.isBefore(first.add(const Duration(days: 7)))
+        ? first.add(const Duration(days: 30))
+        : last;
+    return (first, to);
+  }
+
+  /// Chiave del modello: sta in SharedPreferences sul telefono, non nel codice.
+  Future<void> _aiDialog() async {
+    final keyField = TextEditingController(text: _ai.key);
+    final modelField = TextEditingController(text: _ai.model.isEmpty ? AiConfig.defaultModel : _ai.model);
+    final urlField = TextEditingController(text: _ai.baseUrl.isEmpty ? AiConfig.defaultBaseUrl : _ai.baseUrl);
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('AI for reading words'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('Optional. With a key the model understands sentences like "somewhere warm, not too expensive". Without it the built-in reader still handles countries, cities, dates, nights and budgets.'),
+            const SizedBox(height: 12),
+            TextField(controller: keyField, obscureText: true, decoration: const InputDecoration(labelText: 'API key')),
+            const SizedBox(height: 8),
+            TextField(controller: modelField, decoration: const InputDecoration(labelText: 'model')),
+            const SizedBox(height: 8),
+            TextField(controller: urlField, decoration: const InputDecoration(labelText: 'base URL')), 
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('cancel')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('save')),
+        ],
+      ),
+    );
+    if (saved != true) return;
+    _ai = AiConfig(
+      key: keyField.text.trim(),
+      model: modelField.text.trim(),
+      baseUrl: urlField.text.trim(),
+    );
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('tripscout-ai', jsonEncode(_ai.toJson()));
+    if (mounted) setState(() {});
+  }
+
   Future<void> _open(String url) async {
     final messenger = ScaffoldMessenger.of(context);
     var opened = false;
@@ -263,12 +377,22 @@ class _SearchPageState extends State<SearchPage> {
             const Text('tripscout', style: TextStyle(fontWeight: FontWeight.w700, letterSpacing: -0.5)),
           ],
         ),
+        actions: [
+          IconButton(
+            tooltip: 'AI (optional)',
+            icon: Icon(_ai.ready ? Icons.auto_awesome : Icons.settings_outlined, size: 20),
+            onPressed: _aiDialog,
+          ),
+        ],
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),
         children: [
           _section('leaving from', 'any town on earth — the airports near it are looked up'),
           TextField(controller: _home, textInputAction: TextInputAction.done),
+          const SizedBox(height: 14),
+          _section('where to', 'write it your way: "anywhere in Europe", "warm, under 150 €, 4 nights", "Barcelona"'),
+          TextField(controller: _where, textInputAction: TextInputAction.done),
           const SizedBox(height: 14),
           _section('when', '${_short(_from)} → ${_short(_to)} · ${_nights.start.round()}–${_nights.end.round()} nights'),
           Row(children: [

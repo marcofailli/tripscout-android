@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:tripscout_app/core/catalog.dart';
 import 'package:tripscout_app/core/engine.dart';
+import 'package:tripscout_app/core/intent.dart';
 import 'package:tripscout_app/core/geo.dart';
 import 'package:tripscout_app/core/hotels.dart';
 import 'package:tripscout_app/core/place.dart';
@@ -52,7 +54,7 @@ Future<String> _post(Uri url, String body, Map<String, String> headers) async {
 }
 
 Future<void> main(List<String> args) async {
-  final homeLabel = args.isNotEmpty ? args.join(' ') : 'Prato';
+  final homeLabel = args.isNotEmpty ? args.first : 'Prato';
   final geocoder = Geocoder(_get);
   final place = await geocoder.find(homeLabel);
   if (place == null) {
@@ -63,14 +65,19 @@ Future<void> main(List<String> args) async {
 
   final table = AirportTable.fromGzipBytes(File('assets/airports.csv.gz').readAsBytesSync());
   final citiesJson = jsonDecode(File('assets/cities.json').readAsStringSync()) as List;
-  final destinations = citiesJson
-      .map((row) => Destination(
-            city: row['city'] as String,
-            airports: (row['airports'] as List).cast<String>(),
-            country: '${row['country']}',
-            transfer: (row['transfer'] as num).toDouble(),
-          ))
-      .toList();
+  final transfers = <String, double>{};
+  for (final row in citiesJson) {
+    for (final code in (row['airports'] as List).cast<String>()) {
+      transfers[code] = (row['transfer'] as num).toDouble();
+    }
+  }
+  final whereText = args.length > 1 ? args.sublist(1).join(' ') : 'anywhere in Europe';
+  final intent = parseIntent(whereText);
+  final destinations = DestinationCatalog(table, transfers: transfers).where(
+    countries: intent.countries,
+    airports: intent.airports,
+  );
+  print('dove: "${intent.summary}" -> ${destinations.length} citta\'');
 
   final today = DateTime.now();
   final query = Query(
@@ -80,8 +87,8 @@ Future<void> main(List<String> args) async {
     destinations: destinations,
     windowStart: today.add(const Duration(days: 12)),
     windowEnd: today.add(const Duration(days: 40)),
-    nightsMin: 2,
-    nightsMax: 4,
+    nightsMin: intent.nightsMin ?? 2,
+    nightsMax: intent.nightsMax ?? 4,
     maxHotelLookups: 10,
     googleChecks: 6,
     top: 10,

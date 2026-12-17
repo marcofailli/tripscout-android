@@ -68,6 +68,20 @@ Two flight sources: Ryanair for full round trips, Google Flights (all carriers) 
 one-way market probe on each shortlisted route and for airports Ryanair does not serve
 (Florence), where the trip is assembled from two one-way tickets and labelled as such.
 
+## Where to
+
+The "where to" field takes a sentence, not a choice from a list: country names,
+city names, regions (europe, scandinavia, balcans, iberia...), months and seasons,
+nights ("weekend", "una settimana", "4 notti"), a budget ("sotto i 150 €") and free
+adjectives. The destinations are no longer a hand-written list of 49 cities: they
+are built from the airport table (4,008 airports), so "anywhere in Europe" means
+about 580 towns.
+
+With an API key (top-right icon) a language model reads the sentence too, for what
+the built-in parser cannot grasp ("somewhere warm, not too expensive"). The model
+only fills the same fields; the cities it names are resolved against the airport
+table, so it cannot invent one. Without a key everything still works.
+
 ## Not done yet
 
 - a second carrier: Ryanair has no base at Florence, so FLR never has fares (the

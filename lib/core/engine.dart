@@ -398,7 +398,9 @@ class Engine {
           .toList()
         ..sort((a, b) => a.price.compareTo(b.price));
       if (options.isEmpty) continue;
-      perCity[destination.city] = [
+      // La chiave include il paese: a Londra una citta' sola, ma "London" in
+      // Ontario e' un'altra cosa.
+      perCity['${destination.city}|${destination.country}'] = [
         for (final trip in options.take(math.max(1, query.datePairsPerCity))) _Candidate(destination, trip)
       ];
     }
