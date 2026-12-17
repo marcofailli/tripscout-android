@@ -645,7 +645,7 @@ class _SearchPageState extends State<SearchPage> {
             const SizedBox(height: 8),
             Text(
               '${option.flight.toStringAsFixed(0)} € flight + ${option.stay.toStringAsFixed(0)} € stay '
-              '(${option.stayName}) + ${option.access.toStringAsFixed(0)} € getting there '
+              '(${option.stayName}) + ${option.access.toStringAsFixed(0)} € getting there & back '
               '+ ${option.transfer.toStringAsFixed(0)} € airport↔town'
               '${option.staySource == "google" ? "" : " · via ${option.staySource}"}',
               style: TextStyle(fontSize: 11.5, color: Colors.white.withValues(alpha: 0.75)),

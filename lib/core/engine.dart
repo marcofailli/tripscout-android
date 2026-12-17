@@ -84,7 +84,7 @@ class TripOption {
 
   String get breakdown =>
       'flight ${flight.toStringAsFixed(0)} + stay ${stay.toStringAsFixed(0)} ($stayName) '
-      '+ getting there ${access.toStringAsFixed(0)} + airport↔town ${transfer.toStringAsFixed(0)} '
+      '+ getting there & back ${access.toStringAsFixed(0)} + airport↔town ${transfer.toStringAsFixed(0)} '
       '= ${total.toStringAsFixed(0)} $currency';
 
   @override
