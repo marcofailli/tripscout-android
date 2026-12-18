@@ -63,6 +63,7 @@ flutter:
 
   assets:
     - assets/airports.csv.gz
+    - assets/routes.csv.gz
     - assets/cities.json
 
   # To add assets to your application, add an assets section, like this:

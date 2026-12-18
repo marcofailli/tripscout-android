@@ -82,6 +82,29 @@ String _hotelPayload({
   ]);
 }
 
+String _multiHotelPayload(
+  List<(String name, String gcid, int total)> stays, {
+  required List<int> start,
+  required List<int> end,
+  required int nights,
+}) {
+  final records = <dynamic>[];
+  for (final (name, gcid, total) in stays) {
+    final block = List<dynamic>.filled(12, null);
+    block[1] = ['${total ~/ nights} €', null, 0.0, null, total ~/ nights];
+    block[8] = [start, end, nights, null, 0];
+    block[9] = ['$total €'];
+    final record = List<dynamic>.filled(10, null);
+    record[1] = name;
+    record[6] = [null, null, block];
+    record[7] = gcid;
+    records.add(record);
+  }
+  return jsonEncode([
+    ['wrb.fr', null, jsonEncode([[[...records]]])]
+  ]);
+}
+
 void main() {
   test('il motore combina volo + hotel + trasferimenti e scarta date sbagliate', () async {
     final engine = Engine(
@@ -289,5 +312,51 @@ void main() {
     expect(result.options.first.stayName, 'Hostel PULSE');
     expect(result.options.first.staySource, 'google');
     expect(result.stats.webWins, 0);
+  });
+
+  test('comfort=false sceglie l\'ostello, comfort=true l\'hotel', () async {
+    Engine build() => Engine(
+          airports: _table(),
+          get: (uri) async => _faresJson(),
+          post: (uri, body, headers) async => _multiHotelPayload(
+            [
+              ('Ostello Centrale', 'gcid:hostel', 60),
+              ('Hotel Duomo', 'gcid:hotel', 90),
+            ],
+            start: [2026, 12, 11],
+            end: [2026, 12, 14],
+            nights: 3,
+          ),
+          minInterval: Duration.zero,
+          googleInterval: Duration.zero,
+        );
+
+    Query query({required bool comfort}) => Query(
+          homeLabel: 'Prato',
+          lat: 43.8777,
+          lon: 11.0969,
+          destinations: const [
+            Destination(city: 'Budapest', airports: ['BUD'], country: 'HU', transfer: 7),
+          ],
+          windowStart: DateTime(2026, 12, 9),
+          windowEnd: DateTime(2026, 12, 16),
+          nightsMin: 3,
+          nightsMax: 3,
+          comfort: comfort,
+          top: 5,
+        );
+
+    final cheap = await build().search(query(comfort: false));
+    expect(cheap.options, hasLength(1));
+    expect(cheap.options.first.stayKind, 'hostel');
+    expect(cheap.options.first.stayName, 'Ostello Centrale');
+    expect(cheap.options.first.stay, 60.0);
+
+    final rich = await build().search(query(comfort: true));
+    expect(rich.options, hasLength(1));
+    expect(rich.options.first.stayKind, 'hotel');
+    expect(rich.options.first.stayName, 'Hotel Duomo');
+    expect(rich.options.first.stay, 90.0);
+    expect(rich.options.first.total, greaterThan(cheap.options.first.total));
   });
 }

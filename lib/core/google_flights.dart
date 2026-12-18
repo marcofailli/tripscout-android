@@ -29,13 +29,21 @@ class GoogleFare {
 /// migliore. Nessuna chiave, nessun login. Il messaggio è piccolo e qui è
 /// costruito a mano, byte per byte, come lo manda il sito.
 class GoogleFlights {
-  GoogleFlights(this._get, {this.airlineNames = const {}, this.minInterval = const Duration(milliseconds: 1500)});
+  GoogleFlights(
+    this._get, {
+    this.airlineNames = const {},
+    this.minInterval = const Duration(milliseconds: 1500),
+    this.onRetry,
+  });
 
   final Future<String> Function(Uri url) _get;
 
   /// Codici compagnia -> nome, riempita dalle risposte (utile per la UI).
   final Map<String, String> airlineNames;
   final Duration minInterval;
+
+  /// Chiamata quando una risposta vuota/redirect viene ritentata.
+  final void Function()? onRetry;
 
   DateTime _lastCall = DateTime.fromMillisecondsSinceEpoch(0);
 
@@ -94,24 +102,52 @@ class GoogleFlights {
     required DateTime depart,
     DateTime? ret,
     int adults = 1,
+    int attempts = 2,
   }) async {
-    final wait = minInterval - DateTime.now().difference(_lastCall);
-    if (wait > Duration.zero) await Future<void>.delayed(wait);
-    _lastCall = DateTime.now();
-    final html = await _get(urlFor(from, to, depart, ret, adults));
-    final fares = parse(html, airlineNames: airlineNames);
-    if (fares.isEmpty) return null;
-    // Una tariffa vale solo per le date che ho chiesto: se la pagina parla di
-    // un altro giorno (Google lo fa quando non c'e' posto), si scarta.
-    bool sameDay(DateTime? value, DateTime wanted) =>
-        value == null ||
-        (value.year == wanted.year && value.month == wanted.month && value.day == wanted.day);
-    final valid = fares
-        .where((f) => sameDay(f.departTime, depart) && (ret == null || sameDay(f.arriveTime, ret)))
-        .toList()
-      ..sort((a, b) => a.price.compareTo(b.price));
-    if (valid.isEmpty) return null;
-    return valid.first;
+    final url = urlFor(from, to, depart, ret, adults);
+    for (var attempt = 0; attempt < attempts; attempt++) {
+      final wait = minInterval - DateTime.now().difference(_lastCall);
+      if (wait > Duration.zero) await Future<void>.delayed(wait);
+      _lastCall = DateTime.now();
+      String html;
+      try {
+        html = await _get(url);
+      } catch (_) {
+        if (attempt + 1 >= attempts) rethrow;
+        onRetry?.call();
+        continue;
+      }
+      // Una pagina vuota, un redirect o un avviso di consenso non dicono
+      // "non ci sono voli": un secondo tentativo dopo l'intervallo e' poco
+      // costoso e evita di perdere la tratta.
+      if (attempt + 1 < attempts && _unhelpful(html)) {
+        onRetry?.call();
+        continue;
+      }
+      final fares = parse(html, airlineNames: airlineNames);
+      if (fares.isEmpty) return null;
+      // Una tariffa vale solo per le date che ho chiesto: se la pagina parla di
+      // un altro giorno (Google lo fa quando non c'e' posto), si scarta.
+      bool sameDay(DateTime? value, DateTime wanted) =>
+          value == null ||
+          (value.year == wanted.year && value.month == wanted.month && value.day == wanted.day);
+      final valid = fares
+          .where((f) => sameDay(f.departTime, depart) && (ret == null || sameDay(f.arriveTime, ret)))
+          .toList()
+        ..sort((a, b) => a.price.compareTo(b.price));
+      if (valid.isEmpty) return null;
+      return valid.first;
+    }
+    return null;
+  }
+
+  static bool _unhelpful(String html) {
+    final body = html.trim();
+    if (body.isEmpty) return true;
+    if (body.length < 400) return true;
+    final lower = body.toLowerCase();
+    if (lower.contains('consent.google') || lower.contains('unusual traffic')) return true;
+    return false;
   }
 
   /// Estrae le tariffe dal blocco `<script class="ds:1">` della pagina.

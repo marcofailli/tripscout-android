@@ -10,7 +10,7 @@ scegliendo insieme il volo, il letto e il costo per arrivare in aeroporto, perch
    stesso, Drive — come preferisci).
 2. Aprilo dal telefono. Android chiederà di autorizzare l'installazione da
    "questa sorgente": è normale per le app che non passano dal Play Store.
-3. Una volta installata, l'icona è quella rossa con la rotta e il letto.
+3. Una volta installata, l'icona è quella blu notte con l'aereo di carta bianco/teal e i tre puntini sabbia.
 
 ## Usarla
 
