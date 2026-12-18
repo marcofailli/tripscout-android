@@ -92,7 +92,7 @@ class RoundTripFare {
 
   @override
   String toString() =>
-      '$origin->$destination ${depart.toIso8601String().substring(0, 10)}→${ret.toIso8601String().substring(0, 10)} $price $currency';
+      '$origin->$destination ${depart.toIso8601String().substring(0, 10)}->${ret.toIso8601String().substring(0, 10)} $price $currency';
 }
 
 /// Ryanair espone le tariffe minime per giorno senza chiave ne' account.

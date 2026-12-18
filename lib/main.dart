@@ -1252,7 +1252,7 @@ class _SearchPageState extends State<SearchPage> {
     );
   }
 
-  String _dates(TripOption option) => '${_short(option.depart)} → ${_short(option.ret)}';
+  String _dates(TripOption option) => '${_short(option.depart)} – ${_short(option.ret)}';
 
   static String _short(DateTime day) {
     final months = tr('months').split(',');

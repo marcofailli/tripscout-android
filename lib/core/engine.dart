@@ -81,11 +81,11 @@ class TripOption {
   }
 
   String get dates =>
-      '${_day(depart)} → ${_day(ret)} · $nights ${nights == 1 ? "night" : "nights"}';
+      '${_day(depart)} – ${_day(ret)} · $nights ${nights == 1 ? "night" : "nights"}';
 
   String get breakdown =>
       'flight ${flight.toStringAsFixed(0)} + stay ${stay.toStringAsFixed(0)} ($stayName) '
-      '+ getting there & back ${access.toStringAsFixed(0)} + airport↔town ${transfer.toStringAsFixed(0)} '
+      '+ getting there & back ${access.toStringAsFixed(0)} + airport–town ${transfer.toStringAsFixed(0)} '
       '= ${total.toStringAsFixed(0)} $currency';
 
   @override
@@ -350,7 +350,7 @@ class Engine {
     }
     final originCodes = origins.map((o) => o.airport.iata).toList();
     stats.notes.add(
-      '${query.homeLabel} → ${origins.map((o) => "${o.airport.city} (${o.airport.iata}) ~${o.cost.toStringAsFixed(0)}").join(", ")}',
+      '${query.homeLabel} – ${origins.map((o) => "${o.airport.city} (${o.airport.iata}) ~${o.cost.toStringAsFixed(0)}").join(", ")}',
     );
     onProgress?.call('airports: ${originCodes.join(" · ")}');
 
@@ -487,14 +487,14 @@ class Engine {
           stats.googleChecks++;
           if (fare == null) {
             stats.notes.add(
-                'google ${candidate.trip.origin}→${candidate.trip.destination} ${isoDate(candidate.depart)}: nessuna tariffa nella risposta');
+                'google ${candidate.trip.origin}->${candidate.trip.destination} ${isoDate(candidate.depart)}: nessuna tariffa nella risposta');
           }
           if (fare != null) {
             final perLeg = candidate.flight / 2;
             if (fare.price < perLeg * 0.9) {
               stats.googleWins++;
               candidate.carrierHint =
-                  '${fare.carrier} flies ${candidate.trip.origin}→${candidate.trip.destination} '
+                  '${fare.carrier} flies from ${candidate.trip.origin} to ${candidate.trip.destination} '
                   'one way from ${fare.price.toStringAsFixed(0)} €';
               // Promettente: prendo anche il ritorno e faccio il totale.
               // Non e' un biglietto unico (Google senza Javascript non sa
@@ -556,7 +556,7 @@ class Engine {
             adults: query.adults,
           );
           if (out == null) {
-            stats.notes.add('google ${gapOrigin.airport.iata}→${seed.trip.destination}: nessuna tariffa');
+            stats.notes.add('google ${gapOrigin.airport.iata}->${seed.trip.destination}: nessuna tariffa');
             continue;
           }
           final back = await google.cheapest(
@@ -566,7 +566,7 @@ class Engine {
             adults: query.adults,
           );
           if (back == null) {
-            stats.notes.add('google ${seed.trip.destination}→${gapOrigin.airport.iata}: nessuna tariffa');
+            stats.notes.add('google ${seed.trip.destination}->${gapOrigin.airport.iata}: nessuna tariffa');
             continue;
           }
           final candidate = _Candidate(
@@ -632,7 +632,7 @@ class Engine {
                 adults: query.adults,
               );
               if (out == null) {
-                stats.notes.add('google ${origin.airport.iata}→$code: nessuna tariffa');
+                stats.notes.add('google ${origin.airport.iata}->$code: nessuna tariffa');
                 continue;
               }
               final back = await google.cheapest(
@@ -642,7 +642,7 @@ class Engine {
                 adults: query.adults,
               );
               if (back == null) {
-                stats.notes.add('google $code→${origin.airport.iata}: nessuna tariffa');
+                stats.notes.add('google $code->${origin.airport.iata}: nessuna tariffa');
                 continue;
               }
               shortlist.add(_Candidate(

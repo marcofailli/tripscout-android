@@ -91,7 +91,7 @@ void main() {
     await tester.tap(find.text('OK'));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('${short(from)} → ${short(to)}'), findsOneWidget);
+    expect(find.textContaining('${short(from)} – ${short(to)}'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -152,8 +152,8 @@ void main() {
     expect(find.text('Book the flight'), findsOneWidget);
     expect(find.text('Book the stay'), findsOneWidget);
     expect(find.text('Google Hotels'), findsOneWidget);
-    expect(find.text('Home ↔ airport'), findsWidgets);
-    expect(find.text('Airport ↔ town'), findsWidgets);
+    expect(find.text('Home – airport'), findsWidgets);
+    expect(find.text('Airport – town'), findsWidgets);
     expect(find.text('two one-way tickets'), findsOneWidget);
     expect(find.text('Stay price from booking'), findsOneWidget);
     expect(find.text('checked on Ryanair'), findsOneWidget);
