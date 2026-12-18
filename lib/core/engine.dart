@@ -109,7 +109,7 @@ class Query {
     this.budgetTotal,
     this.maxHotelLookups = 14,
     this.googleChecks = 6,
-    this.googleGapCities = 4,
+    this.googleGapCities = 6,
     this.webCities = 3,
     this.top = 10,
     this.datePairsPerCity = 2,
@@ -449,6 +449,7 @@ class Engine {
     // 2.5 Google Flights conosce tutte le compagnie: se su quella rotta, a
     //     quelle date, qualcuno vola piu' economico di Ryanair, vince lui.
     final google = GoogleFlights(get, minInterval: googleInterval);
+    final rivals = <_Candidate>[];
     if (query.googleChecks > 0) {
       var checked = 0;
       for (final candidate in shortlist) {
@@ -469,10 +470,41 @@ class Engine {
           if (fare != null) {
             final perLeg = candidate.flight / 2;
             if (fare.price < perLeg * 0.9) {
+              stats.googleWins++;
               candidate.carrierHint =
                   '${fare.carrier} flies ${candidate.trip.origin}→${candidate.trip.destination} '
                   'one way from ${fare.price.toStringAsFixed(0)} €';
-              stats.googleWins++;
+              // Promettente: prendo anche il ritorno e faccio il totale.
+              // Non e' un biglietto unico (Google senza Javascript non sa
+              // dare l'andata-ritorno), quindi la carta lo dice.
+              final back = await google.cheapest(
+                from: candidate.trip.destination,
+                to: candidate.trip.origin,
+                depart: candidate.ret,
+                adults: query.adults,
+              );
+              if (back != null && fare.price + back.price < candidate.flight) {
+                final carrier = fare.carrier == back.carrier
+                    ? fare.carrier
+                    : '${fare.carrier} + ${back.carrier}';
+                rivals.add(_Candidate(
+                  candidate.destination,
+                  RoundTripFare(
+                    origin: candidate.trip.origin,
+                    destination: candidate.trip.destination,
+                    depart: candidate.depart,
+                    ret: candidate.ret,
+                    price: fare.price + back.price,
+                    currency: 'EUR',
+                  ),
+                )
+                  ..carrier = carrier
+                  ..twoOneWays = true);
+                candidate.carrierHint =
+                    '$carrier: ${fare.price.toStringAsFixed(0)} € out + '
+                    '${back.price.toStringAsFixed(0)} € back = '
+                    '${(fare.price + back.price).toStringAsFixed(0)} €, less than Ryanair';
+              }
             }
           }
         } catch (error) {
@@ -480,6 +512,7 @@ class Engine {
         }
         checked++;
       }
+      shortlist.addAll(rivals);
     }
 
     // 2.6 Aeroporti che Ryanair non serve, Firenze per primo: li' il volo si
