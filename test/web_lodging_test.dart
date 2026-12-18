@@ -27,6 +27,25 @@ void main() {
       expect(parseBooking('<html>'), isEmpty);
       expect(parseBooking('{}'), isEmpty);
     });
+
+    test('somma le tasse quando Booking le mostra a parte', () {
+      final stays = parseBooking('''
+[{"name":"B&B Centro","price":"€ 124","taxes":"+ € 25 di tasse e costi","score":""},
+ {"name":"Ostello Incluso","price":"€ 38","taxes":"Include tasse e costi","score":""},
+ {"name":"Casa Incerta","price":"€ 120","taxes":"Potrebbero esserci costi aggiuntivi","score":""},
+ {"name":"Hotel Tasse In Coda","price":"€ 100","taxes":"Tasse e costi: € 12","score":""}]''');
+      expect(stays.length, 4);
+      expect(stays[0].totalPrice, 149);
+      expect(stays[0].taxesIncluded, isTrue);
+      expect(stays[0].usable, isTrue);
+      expect(stays[1].totalPrice, 38);
+      expect(stays[1].taxesIncluded, isTrue);
+      expect(stays[2].totalPrice, 120);
+      expect(stays[2].taxesIncluded, isFalse);
+      expect(stays[2].usable, isFalse); // non confrontabile con gli altri
+      expect(stays[3].totalPrice, 112);
+      expect(stays[3].taxesIncluded, isTrue);
+    });
   });
 
   group('schede di Airbnb', () {
@@ -46,6 +65,17 @@ void main() {
     test('senza prezzo la scheda si scarta', () {
       final stays = parseAirbnb('[{"name":"Appartamento","price":"","href":""}]');
       expect(stays, isEmpty);
+    });
+
+    test('un prezzo per notte o senza totale si scarta', () {
+      final stays = parseAirbnb('''
+[{"name":"Solo notte","price":"120 € per notte","href":"/rooms/1"},
+ {"name":"Prima delle tasse","price":"149 € in totale prima delle tasse","href":"/rooms/2"}]''');
+      expect(stays.length, 1);
+      expect(stays.single.name, 'Prima delle tasse');
+      expect(stays.single.totalPrice, 149);
+      expect(stays.single.taxesIncluded, isFalse);
+      expect(stays.single.usable, isFalse);
     });
   });
 }

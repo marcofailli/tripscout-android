@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tripscout_app/core/engine.dart';
+import 'package:tripscout_app/core/notifier.dart';
 import 'package:tripscout_app/main.dart';
 import 'package:tripscout_app/ui/strings.dart';
 
@@ -9,8 +10,8 @@ TripOption fakeOption({bool twoOneWays = false, String staySource = 'google', St
       destination: const Destination(city: 'Barcelona', airports: ['BCN'], country: 'Spain', transfer: 4),
       originAirport: 'PSA',
       originCity: 'Pisa',
-      depart: DateTime(2027, 1, 12),
-      ret: DateTime(2027, 1, 16),
+      depart: DateTime(2027, 1, 12, 7, 10),
+      ret: DateTime(2027, 1, 16, 19, 40),
       nights: 4,
       flight: 45,
       stay: 120,
@@ -22,6 +23,9 @@ TripOption fakeOption({bool twoOneWays = false, String staySource = 'google', St
       carrierHint: carrierHint,
       staySource: staySource,
       twoOneWays: twoOneWays,
+      outbound: const FlightTimes(departTime: '07:10'),
+      inbound: const FlightTimes(departTime: '19:40', arriveTime: '21:45', durationMinutes: 125, stops: 0),
+      accessKm: 15,
     );
 
 void main() {
@@ -151,12 +155,53 @@ void main() {
     expect(find.text('Trip details'), findsOneWidget);
     expect(find.text('Book the flight'), findsOneWidget);
     expect(find.text('Book the stay'), findsOneWidget);
-    expect(find.text('Google Hotels'), findsOneWidget);
+    expect(find.text('Google Hotels'), findsNothing);
     expect(find.text('Home – airport'), findsWidgets);
     expect(find.text('Airport – town'), findsWidgets);
     expect(find.text('two one-way tickets'), findsOneWidget);
     expect(find.text('Stay price from booking'), findsOneWidget);
     expect(find.text('checked on Ryanair'), findsOneWidget);
+    // Orari: andata senza arrivo noto, ritorno completo.
+    expect(find.text('Times'), findsOneWidget);
+    expect(find.text('Outbound · 12 Jan'), findsOneWidget);
+    expect(find.textContaining('Departure: 07:10'), findsOneWidget);
+    expect(find.textContaining('Arrival: time not listed'), findsOneWidget);
+    expect(find.textContaining('Departure: 19:40'), findsOneWidget);
+    expect(find.textContaining('Arrival: 21:45'), findsOneWidget);
+    expect(find.textContaining('2h 5min'), findsOneWidget);
+    expect(find.textContaining('direct'), findsOneWidget);
+    // Trasferimenti: stime dai km (15 km -> 30min; 8 € -> ~40min).
+    expect(find.textContaining('about 30min travel (estimate)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('i pulsanti dei trasferimenti aprono treno e bus, non Maps', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(412, 915));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(TripscoutApp(
+      initialOptions: [fakeOption()],
+      notifier: const NoopNotifier(),
+    ));
+    await tester.pump(const Duration(seconds: 1));
+
+    await tester.scrollUntilVisible(find.text('Barcelona'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Barcelona'));
+    await tester.pumpAndSettle();
+
+    final homeAirport = find.widgetWithText(OutlinedButton, 'Home – airport');
+    await tester.ensureVisible(homeAirport);
+    await tester.pumpAndSettle();
+    await tester.tap(homeAirport);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Where to buy the ticket'), findsOneWidget);
+    expect(find.text('Train'), findsOneWidget);
+    expect(find.text('Bus'), findsOneWidget);
+    expect(find.text('Trainline'), findsOneWidget);
+    expect(find.text('FlixBus'), findsOneWidget);
+    expect(find.byKey(const Key('transfer-train')), findsOneWidget);
+    expect(find.byKey(const Key('transfer-bus')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

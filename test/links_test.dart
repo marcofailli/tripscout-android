@@ -31,20 +31,41 @@ void main() {
       expect(hotel.url, contains('group_adults=2'));
     });
 
-    test('i mezzi pubblici fanno andata e ritorno: casa, aeroporto, casa', () {
-      final url = booking.groundLink('Agerola', 'NAP');
+    test('il treno porta tratta e data su Trainline', () {
+      final url = booking.trainlineLink('Prato', 'Pisa', DateTime(2027, 1, 11));
+      expect(url, startsWith('https://www.thetrainline.com/book/results?'));
       final params = Uri.parse(url).queryParameters;
-      expect(params['origin'], 'Agerola');
-      expect(params['destination'], 'Agerola'); // si torna a casa
-      expect(params['waypoints'], contains('NAP airport'));
-      expect(url, contains('travelmode=transit'));
+      expect(params['origin'], 'Prato');
+      expect(params['destination'], 'Pisa');
+      expect(url, contains('2027-01-11'));
     });
 
-    test('anche aeroporto-citta\' e\' andata e ritorno', () {
-      final params = Uri.parse(booking.transferLink('NAP', 'Naples')).queryParameters;
-      expect(params['origin'], contains('NAP airport'));
-      expect(params['destination'], contains('NAP airport'));
-      expect(params['waypoints'], 'Naples');
+    test('il bus porta tratta e data su FlixBus', () {
+      final url = booking.flixbusLink('Prato', 'Pisa', DateTime(2027, 1, 11));
+      expect(url, startsWith('https://shop.flixbus.it/search?'));
+      final params = Uri.parse(url).queryParameters;
+      expect(params['departureCity'], 'Prato');
+      expect(params['arrivalCity'], 'Pisa');
+      expect(params['rideDate'], '11.01.2027');
+    });
+
+    test('i trasferimenti offrono treno e bus, non Google Maps', () {
+      final choices = booking.transferOptions(
+        from: 'Prato',
+        to: 'Pisa',
+        date: DateTime(2027, 1, 11),
+      );
+      expect(choices.map((c) => c.mode).toList(), ['train', 'bus']);
+      expect(choices.first.label, 'Trainline');
+      expect(choices.last.label, 'FlixBus');
+      for (final choice in choices) {
+        expect(choice.url, isNot(contains('google.com/maps')));
+        expect(
+          choice.url.contains('2027-01-11') || choice.url.contains('11.01.2027'),
+          isTrue,
+          reason: 'la data deve essere nel link: ${choice.url}',
+        );
+      }
     });
   });
 

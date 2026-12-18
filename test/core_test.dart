@@ -51,6 +51,73 @@ void main() {
     });
   });
 
+  group('prezzi Google con tasse a parte', () {
+    String payload({
+      required String name,
+      required String totalText,
+      List<dynamic>? breakdown,
+    }) {
+      final block = List<dynamic>.filled(45, null);
+      block[1] = ['20 €', null, 20.0, null, 20];
+      block[8] = [
+        [2027, 3, 10],
+        [2027, 3, 17],
+        7,
+        null,
+        0,
+      ];
+      block[9] = [totalText];
+      if (breakdown != null) block[44] = breakdown;
+      final record = List<dynamic>.filled(10, null);
+      record[1] = name;
+      record[6] = [null, null, block];
+      record[7] = 'gcid:hostel';
+      return jsonEncode([
+        ['wrb.fr', null, jsonEncode([[[record]]])]
+      ]);
+    }
+
+    test('usa il totale del dettaglio quando il testo e la base senza tasse', () {
+      final result = parseStays(
+        payload(
+          name: 'Ostello Con Tasse',
+          totalText: '124 €',
+          breakdown: [123.7, 25.3, 0, 149.0],
+        ),
+        checkIn: DateTime(2027, 3, 10),
+        checkOut: DateTime(2027, 3, 17),
+      );
+      expect(result.stays.length, 1);
+      expect(result.stays.single.totalPrice, 149);
+      expect(result.stays.single.taxesIncluded, isTrue);
+      expect(result.stays.single.usable, isTrue);
+    });
+
+    test('senza dettaglio prezzo resta il totale mostrato', () {
+      final result = parseStays(
+        payload(name: 'Ostello Semplice', totalText: '150 €'),
+        checkIn: DateTime(2027, 3, 10),
+        checkOut: DateTime(2027, 3, 17),
+      );
+      expect(result.stays.single.totalPrice, 150);
+      expect(result.stays.single.usable, isTrue);
+    });
+
+    test('un prezzo dichiarato non tasse incluse non entra in classifica', () {
+      final stay = Stay(
+        name: 'Da Pagare In Struttura',
+        totalPrice: 120,
+        taxesIncluded: false,
+        quotedIn: DateTime(2027, 1, 15),
+        quotedOut: DateTime(2027, 1, 17),
+      );
+      expect(stay.usable, isFalse);
+      final restored = Stay.fromJson(stay.toJson())!;
+      expect(restored.taxesIncluded, isFalse);
+      expect(restored.usable, isFalse);
+    });
+  });
+
   group('cache degli hotel', () {
     test('una struttura sopravvive al giro su disco', () {
       final original = StaySearch([
@@ -91,6 +158,54 @@ void main() {
       expect(trip.nights, 3);
       expect(daysBetween(DateTime(2027, 1, 1), DateTime(2027, 1, 1)), 0);
       expect(daysBetween(DateTime(2027, 1, 1), DateTime(2027, 1, 8)), 7);
+    });
+  });
+
+  group('orari e stime', () {
+    test('la tariffa tiene gli orari anche passando dalla cache', () {
+      final trip = RoundTripFare(
+        origin: 'PSA',
+        destination: 'BUD',
+        depart: DateTime(2027, 1, 11, 7, 10),
+        ret: DateTime(2027, 1, 15, 19, 40),
+        price: 50,
+        currency: 'EUR',
+      );
+      expect(trip.departTime, '07:10');
+      expect(trip.retTime, '19:40');
+      final restored = RoundTripFare.fromJson(trip.toJson())!;
+      expect(restored.departTime, '07:10');
+      expect(restored.retTime, '19:40');
+      expect(restored.nights, 4);
+    });
+
+    test('senza orario la tariffa non ne inventa uno', () {
+      final trip = RoundTripFare(
+        origin: 'PSA',
+        destination: 'BUD',
+        depart: DateTime(2027, 1, 11),
+        ret: DateTime(2027, 1, 15),
+        price: 50,
+        currency: 'EUR',
+      );
+      expect(trip.departTime, isNull);
+      expect(trip.retTime, isNull);
+      expect(trip.toJson()['depart'], '2027-01-11');
+    });
+
+    test('il parser Ryanair conserva l\'orario del campo departureDate', () {
+      final body = File('test/fixtures/ryanair_psa.json').readAsStringSync();
+      final fares = RyanairFares.parse(body);
+      expect(fares.any((f) => f.departure.hour > 0 || f.departure.minute > 0), isTrue);
+    });
+
+    test('la stima del trasferimento usa 45 km/h + 10 minuti, a passi di 5', () {
+      expect(rideMinutes(0), 10);
+      expect(rideMinutes(20), 35); // 20/45*60+10 = 36.7 -> 35
+      expect(rideMinutes(45), 70); // 60+10 = 70
+      expect(minutesText(45), '45min');
+      expect(minutesText(70), '1h 10min');
+      expect(minutesText(120), '2h');
     });
   });
 

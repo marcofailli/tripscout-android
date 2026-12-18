@@ -25,8 +25,10 @@ class WebLodging {
   document.querySelectorAll('[data-testid="property-card"]').forEach(c => {
     const n = c.querySelector('[data-testid="title"]');
     const p = c.querySelector('[data-testid="price-and-discounted-price"]');
+    const t = c.querySelector('[data-testid="taxes-and-charges"]');
     const s = c.querySelector('[data-testid="review-score"]');
     out.push({name: n ? n.innerText : '', price: p ? p.innerText : '',
+              taxes: t ? t.innerText : '',
               score: s ? s.innerText.split('\n')[0] : ''});
   });
   return JSON.stringify(out);
@@ -92,6 +94,9 @@ class WebLodging {
 }
 
 /// Le schede di Booking: "€ 38" (col simbolo davanti), per il soggiorno intero.
+/// Se in `taxes` c'e' un importo separato ("+ € 25 di tasse e costi") va
+/// sommato; se Booking non dice che le tasse sono incluse (es. "Potrebbero
+/// esserci costi aggiuntivi") il prezzo non e' confrontabile e viene marcato.
 List<Stay> parseBooking(String raw) {
   if (raw.trim().isEmpty) return const [];
   final dynamic decoded;
@@ -105,17 +110,40 @@ List<Stay> parseBooking(String raw) {
   for (final row in decoded) {
     if (row is! Map) continue;
     final name = '${row['name'] ?? ''}'.trim();
-    final price = _firstEuro('${row['price'] ?? ''}');
+    final priceText = '${row['price'] ?? ''}'.trim();
+    final price = _firstEuro(priceText);
     if (name.isEmpty || price == null) continue;
+    final hasTaxField = row.containsKey('taxes');
+    final taxText = hasTaxField ? '${row['taxes'] ?? ''}'.trim() : '';
+    final (total, taxesIncluded) = _bookingTotal(price, taxText, hasTaxField: hasTaxField);
     out.add(Stay(
       name: name,
-      totalPrice: price,
-      priceText: '${row['price'] ?? ''}'.trim(),
+      totalPrice: total,
+      priceText: total == price ? priceText : '$total €',
       kind: _kindFromName(name, bookingsFallback: 'other'),
       source: 'booking',
+      taxesIncluded: taxesIncluded,
     ));
   }
   return out;
+}
+
+/// Somma le tasse quando Booking le da' a parte; se dice solo "include tasse e
+/// costi" il prezzo basta; se non e' chiaro il totale non e' affidabile.
+(int, bool) _bookingTotal(int price, String taxText, {required bool hasTaxField}) {
+  // Le risposte vecchie (o i test) senza il campo tasse erano gia' totali.
+  if (!hasTaxField) return (price, true);
+  final text = taxText.toLowerCase().replaceAll(RegExp(r'\s+'), ' ').trim();
+  if (text.isEmpty) return (price, false);
+  final amount = _firstEuro(taxText);
+  final excluded = RegExp(r'non\s+includ|non\s+inclus|not\s+includ|exclud|esclus').hasMatch(text);
+  final included = RegExp(r'includ|inclus').hasMatch(text);
+  if (excluded) {
+    return amount != null && amount > 0 ? (price + amount, true) : (price, false);
+  }
+  if (included) return (price, true);
+  if (amount != null && amount > 0) return (price + amount, true);
+  return (price, false);
 }
 
 /// Le schede di Airbnb: "103 € in totale" (col simbolo in mezzo).
@@ -132,31 +160,39 @@ List<Stay> parseAirbnb(String raw) {
   for (final row in decoded) {
     if (row is! Map) continue;
     final name = '${row['name'] ?? ''}'.trim();
-    final price = _inTotaleEuro('${row['price'] ?? ''}');
+    final priceText = '${row['price'] ?? ''}'.trim();
+    final price = _inTotaleEuro(priceText);
     if (name.isEmpty || price == null) continue;
     final lower = name.toLowerCase();
+    final beforeTaxes = RegExp(
+      r'before taxes|prima delle tasse|tasse escluse|escl\.?\s*tasse|not included|non incluse',
+      caseSensitive: false,
+    ).hasMatch(priceText);
     out.add(Stay(
       name: name,
       totalPrice: price,
-      priceText: '${row['price'] ?? ''}'.trim(),
+      priceText: priceText,
       kind: lower.contains('stanza') || lower.contains('room') ? 'other' : 'apartment',
       source: 'airbnb',
       link: '${row['href'] ?? ''}',
+      taxesIncluded: !beforeTaxes,
     ));
   }
   return out;
 }
 
 /// "103 € in totale" vince sempre su un eventuale prezzo barrato che lo
-/// precede ("135 € 103 € in totale").
+/// precede ("135 € 103 € in totale"). Senza una voce di totale non si sa se
+/// il numero sia per notte o barrato: si scarta la scheda.
 int? _inTotaleEuro(String text) {
-  final match = RegExp(r'([0-9][0-9.,]*)\s*(?:€|euro)\s*in totale', caseSensitive: false)
-      .firstMatch(text);
-  if (match != null) {
-    final value = int.tryParse(match.group(1)!.replaceAll('.', '').replaceAll(',', ''));
-    if (value != null && value > 0 && value <= 20000) return value;
-  }
-  return _firstEuro(text);
+  final match = RegExp(
+    r'([0-9][0-9.,]*)\s*(?:€|euro)\s*(?:in\s+totale|in\s+total|totale|total)\b',
+    caseSensitive: false,
+  ).firstMatch(text);
+  if (match == null) return null;
+  final value = int.tryParse(match.group(1)!.replaceAll('.', '').replaceAll(',', ''));
+  if (value != null && value > 0 && value <= 20000) return value;
+  return null;
 }
 
 int? _firstEuro(String text) {

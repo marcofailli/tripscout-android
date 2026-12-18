@@ -20,6 +20,7 @@ import 'core/network.dart';
 import 'core/geo.dart';
 import 'core/hotels.dart';
 import 'core/links.dart' as booking;
+import 'core/notifier.dart';
 import 'core/place.dart';
 import 'core/web_lodging.dart';
 import 'ui/strings.dart';
@@ -42,10 +43,13 @@ Future<void> main() async {
 }
 
 class TripscoutApp extends StatelessWidget {
-  const TripscoutApp({super.key, this.initialOptions = const []});
+  const TripscoutApp({super.key, this.initialOptions = const [], this.notifier});
 
   /// Solo per i test: carte gia' pronte senza passare dalla rete.
   final List<TripOption> initialOptions;
+
+  /// Solo per i test: un no-op al posto delle notifiche vere.
+  final SearchNotifier? notifier;
 
   @override
   Widget build(BuildContext context) {
@@ -106,21 +110,22 @@ class TripscoutApp extends StatelessWidget {
               states.contains(WidgetState.selected) ? _teal : _teal.withValues(alpha: 0.65)),
         ),
       ),
-      home: SearchPage(initialOptions: initialOptions),
+      home: SearchPage(initialOptions: initialOptions, notifier: notifier),
     );
   }
 }
 
 class SearchPage extends StatefulWidget {
-  const SearchPage({super.key, this.initialOptions = const []});
+  const SearchPage({super.key, this.initialOptions = const [], this.notifier});
 
   final List<TripOption> initialOptions;
+  final SearchNotifier? notifier;
 
   @override
   State<SearchPage> createState() => _SearchPageState();
 }
 
-class _SearchPageState extends State<SearchPage> {
+class _SearchPageState extends State<SearchPage> with WidgetsBindingObserver {
   final _home = TextEditingController(text: 'Prato');
   late final _where = TextEditingController(text: tr('where_default'));
   RangeValues _nights = const RangeValues(2, 4);
@@ -134,6 +139,9 @@ class _SearchPageState extends State<SearchPage> {
   int _adults = 1;
   bool _running = false;
   bool _onePerCity = true;
+  bool _inForeground = true;
+  int _searchEpoch = 0;
+  late final SearchNotifier _notifier = widget.notifier ?? LocalNotifier();
   bool _rich = false;
   String _langChoice = 'system';
   String _status = '';
@@ -154,6 +162,8 @@ class _SearchPageState extends State<SearchPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_notifier.prepare());
     if (widget.initialOptions.isNotEmpty) {
       _options = List<TripOption>.of(widget.initialOptions);
     }
@@ -173,6 +183,17 @@ class _SearchPageState extends State<SearchPage> {
       _webLodging = null;
     }
     _loadAssets();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _inForeground = state == AppLifecycleState.resumed;
   }
 
   Future<void> _loadAssets() async {
@@ -295,6 +316,10 @@ class _SearchPageState extends State<SearchPage> {
       setState(() => _error = tr('need_town'));
       return;
     }
+    // Una ricerca nuova annulla quella vecchia: il risultato che arriva tardi
+    // ha un epoch diverso e viene buttato via.
+    final epoch = ++_searchEpoch;
+    bool current() => epoch == _searchEpoch && mounted;
     setState(() {
       _running = true;
       _error = null;
@@ -304,11 +329,13 @@ class _SearchPageState extends State<SearchPage> {
     });
     try {
       final place = await Geocoder(_get).find(label);
+      if (!current()) return;
       if (place == null) {
         setState(() {
           _running = false;
           _error = tr('cannot_find', [label]);
         });
+        unawaited(_notifyFinished(const []));
         return;
       }
       setState(() => _status = tr('finding_fares', [place.label]));
@@ -318,7 +345,7 @@ class _SearchPageState extends State<SearchPage> {
         post: _post,
         disk: _disk,
         onProgress: (stage) {
-          if (mounted) setState(() => _status = stage);
+          if (current()) setState(() => _status = stage);
         },
         web: _webLodging,
         network: _network,
@@ -337,6 +364,7 @@ class _SearchPageState extends State<SearchPage> {
         } catch (error) {
           // il modello e' un lusso, non un requisito: si va avanti col locale
         }
+        if (!current()) return;
       }
       var destinations = _catalog!.where(
         countries: intent.countries,
@@ -353,6 +381,7 @@ class _SearchPageState extends State<SearchPage> {
           _status = '';
           _error = tr('unknown_place', [_where.text.trim()]);
         });
+        unawaited(_notifyFinished(const []));
         return;
       }
       if (intent.nightsMin != null) {
@@ -384,6 +413,7 @@ class _SearchPageState extends State<SearchPage> {
         maxHotelLookups: 10,
         top: 12,
       ));
+      if (!current()) return;
       setState(() {
         _options = result.options;
         _stats = result.stats;
@@ -393,13 +423,27 @@ class _SearchPageState extends State<SearchPage> {
             ? (result.stats.notes.isEmpty ? tr('nothing') : result.stats.notes.last)
             : null;
       });
+      await _notifyFinished(result.options);
     } catch (error) {
+      if (!current()) return;
       setState(() {
         _running = false;
         _status = '';
         _error = tr('search_failed', [error]);
       });
+      await _notifyFinished(const []);
     }
+  }
+
+  /// A ricerca finita: se l'app e' in secondo piano, avvisa con una notifica.
+  Future<void> _notifyFinished(List<TripOption> options) async {
+    if (_inForeground) return;
+    final best = options.isEmpty ? null : options.first;
+    final message = searchFinishedMessage(
+      city: best?.destination.city,
+      total: best?.total,
+    );
+    await _notifier.notify(title: message.title, body: message.body);
   }
 
   /// "a gennaio" o "estate" -> finestra di date: dal primo giorno del mese
@@ -1118,6 +1162,8 @@ class _SearchPageState extends State<SearchPage> {
                       child: Text(option.carrierHint!, style: const TextStyle(fontSize: 12, color: _teal)),
                     ),
                   const SizedBox(height: 14),
+                  _timesBlock(option),
+                  const SizedBox(height: 14),
                   Text(tr('breakdown'),
                       style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _text)),
                   const SizedBox(height: 4),
@@ -1137,34 +1183,38 @@ class _SearchPageState extends State<SearchPage> {
                   _bookingButton(
                     icon: Icons.flight_takeoff,
                     label: tr('book_flight'),
-                    url: booking.flightLink(
-                        option.originAirport, option.destination.airports.first, option.depart, option.ret),
+                    onTap: () => _open(booking.flightLink(
+                        option.originAirport, option.destination.airports.first, option.depart, option.ret)),
                     primary: true,
                   ),
                   const SizedBox(height: 8),
                   _bookingButton(
                     icon: Icons.hotel,
                     label: tr('book_stay'),
-                    url: portal.url,
+                    onTap: () => _open(portal.url),
                     primary: true,
-                  ),
-                  const SizedBox(height: 8),
-                  _bookingButton(
-                    icon: Icons.search,
-                    label: tr('google_hotels'),
-                    url: booking.googleHotelsLink(option.stayName, option.destination.city),
                   ),
                   const SizedBox(height: 8),
                   _bookingButton(
                     icon: Icons.directions_transit,
                     label: tr('home_airport'),
-                    url: booking.groundLink(_home.text.trim(), option.originAirport),
+                    onTap: () => _transferChooser(
+                      title: tr('home_airport'),
+                      from: _home.text.trim(),
+                      to: option.originCity.isEmpty ? option.originAirport : option.originCity,
+                      date: option.depart,
+                    ),
                   ),
                   const SizedBox(height: 8),
                   _bookingButton(
                     icon: Icons.location_city,
                     label: tr('airport_town'),
-                    url: booking.transferLink(option.originAirport, option.destination.city),
+                    onTap: () => _transferChooser(
+                      title: tr('airport_town'),
+                      from: '${option.destination.city} airport',
+                      to: option.destination.city,
+                      date: option.depart,
+                    ),
                   ),
                 ],
               ),
@@ -1217,15 +1267,136 @@ class _SearchPageState extends State<SearchPage> {
         ),
       );
 
+  Widget _timesBlock(TripOption option) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(tr('times'),
+              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _text)),
+          const SizedBox(height: 6),
+          _legBlock(tr('outbound'), _short(option.depart), option.outbound),
+          const SizedBox(height: 6),
+          _legBlock(tr('inbound'), _short(option.ret), option.inbound),
+          const SizedBox(height: 8),
+          _infoRow(
+            tr('home_airport'),
+            tr('travel_estimate', [minutesText(rideMinutes(option.accessEstimateKm))]),
+          ),
+          _infoRow(
+            tr('airport_town'),
+            tr('travel_estimate', [minutesText(rideMinutes(option.transferEstimateKm))]),
+          ),
+        ],
+      );
+
+  Widget _legBlock(String label, String day, FlightTimes times) {
+    final unknown = tr('time_unknown');
+    final extra = <String>[];
+    final duration = times.durationMinutes;
+    if (duration != null && duration > 0) extra.add(minutesText(duration));
+    final stops = times.stops;
+    if (stops != null) {
+      extra.add(stops == 0
+          ? tr('direct')
+          : stops == 1
+              ? tr('one_stop')
+              : tr('stops', [stops]));
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('$label · $day',
+            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: _text)),
+        const SizedBox(height: 2),
+        Text(
+          '${tr('depart_word')}: ${times.departTime ?? unknown} · '
+          '${tr('arrive_word')}: ${times.arriveTime ?? unknown}',
+          style: TextStyle(fontSize: 12.5, color: _muted(0.82)),
+        ),
+        if (extra.isNotEmpty)
+          Text(extra.join(' · '), style: TextStyle(fontSize: 12, color: _muted(0.72))),
+      ],
+    );
+  }
+
+  void _transferChooser({
+    required String title,
+    required String from,
+    required String to,
+    required DateTime date,
+  }) {
+    final choices = booking.transferOptions(from: from, to: to, date: date);
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) => Container(
+        decoration: const BoxDecoration(
+          color: _panel,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 10, 18, 14),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: _muted(0.3),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: _text)),
+                const SizedBox(height: 2),
+                Text('$from – $to · ${_short(date)}',
+                    style: TextStyle(fontSize: 12, color: _muted(0.7))),
+                const SizedBox(height: 10),
+                Text(tr('ticket_choice'), style: TextStyle(fontSize: 12, color: _muted(0.68))),
+                const SizedBox(height: 4),
+                for (final choice in choices)
+                  ListTile(
+                    key: Key('transfer-${choice.mode}'),
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(
+                      choice.mode == 'train' ? Icons.train : Icons.directions_bus,
+                      color: _teal,
+                      size: 22,
+                    ),
+                    title: Text(
+                      tr(choice.mode == 'train' ? 'by_train' : 'by_bus'),
+                      style: const TextStyle(color: _text, fontSize: 14, fontWeight: FontWeight.w600),
+                    ),
+                    subtitle: Text(choice.label,
+                        style: TextStyle(color: _muted(0.7), fontSize: 11.5)),
+                    trailing: Icon(Icons.open_in_new, color: _muted(0.7), size: 18),
+                    onTap: () {
+                      Navigator.of(sheetContext).pop();
+                      _open(choice.url);
+                    },
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _bookingButton({
     required IconData icon,
     required String label,
-    required String url,
+    required VoidCallback onTap,
     bool primary = false,
   }) {
     if (primary) {
       return FilledButton.icon(
-        onPressed: () => _open(url),
+        onPressed: onTap,
         icon: Icon(icon, size: 18),
         label: Text(label),
         style: FilledButton.styleFrom(
@@ -1238,7 +1409,7 @@ class _SearchPageState extends State<SearchPage> {
       );
     }
     return OutlinedButton.icon(
-      onPressed: () => _open(url),
+      onPressed: onTap,
       icon: Icon(icon, size: 18),
       label: Text(label),
       style: OutlinedButton.styleFrom(

@@ -50,6 +50,30 @@ double haversineKm(double lat1, double lon1, double lat2, double lon2) {
   return (double.parse((oneWay * 2).toStringAsFixed(1)), '~${km.round()} km by train or bus (estimate)');
 }
 
+/// Minuti di viaggio stimati da una distanza: 45 km/h di media piu' 10 minuti
+/// di attesa, arrotondati a 5 minuti. Non sono orari veri.
+int rideMinutes(double km) {
+  if (km <= 0) return 10;
+  return ((km / 45 * 60 + 10) / 5).round() * 5;
+}
+
+/// I km di un trasferimento quando non li abbiamo: si ricavano dal prezzo
+/// (andata e ritorno, stesso modello di [accessEstimate]), minimo 8 km.
+double estimateKmFromFare(double roundTripFare) {
+  final raw = (roundTripFare / 2 - 2.0) / 0.09;
+  if (!raw.isFinite) return 8;
+  return raw.clamp(8.0, 80.0).toDouble();
+}
+
+/// '45min', '1h 10min', '2h'.
+String minutesText(int minutes) {
+  final hours = minutes ~/ 60;
+  final rest = minutes % 60;
+  if (hours == 0) return '${rest}min';
+  if (rest == 0) return '${hours}h';
+  return '${hours}h ${rest}min';
+}
+
 /// Tabella aeroporti dai dati OurAirports (CSV gzip, pubblico dominio).
 class AirportTable {
   AirportTable(this.airports);

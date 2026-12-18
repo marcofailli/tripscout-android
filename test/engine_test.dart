@@ -147,6 +147,11 @@ void main() {
     expect(best.stay, 150.0);
     expect(best.total, closeTo(45 + 150 + best.access + 7, 0.01));
     expect(best.dates.contains('3 nights'), isTrue);
+    // Gli orari di Ryanair arrivano fino all'opzione mostrata nella scheda.
+    expect(best.outbound.departTime, '07:10');
+    expect(best.inbound.departTime, '19:40');
+    expect(best.accessKm, greaterThan(0));
+    expect(best.transferEstimateKm, greaterThan(0));
   });
 
   test('le coppie di date si distribuiscono su tutta la finestra', () {

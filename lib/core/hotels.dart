@@ -55,6 +55,7 @@ class Stay {
     this.quotedOut,
     this.source = 'google',
     this.link = '',
+    this.taxesIncluded = true,
   });
 
   final String name;
@@ -73,7 +74,11 @@ class Stay {
   /// Pagina dell'alloggio, quando il sito la da' (Airbnb: /rooms/123).
   final String link;
 
-  bool get usable => totalPrice != null && totalPrice! > 0;
+  /// false quando la fonte dichiara che il prezzo non comprende tasse/costi
+  /// (o non permette di saperlo): quel totale non e' confrontabile con gli altri.
+  final bool taxesIncluded;
+
+  bool get usable => totalPrice != null && totalPrice! > 0 && taxesIncluded;
 
   Map<String, dynamic> toJson() => {
         'name': name,
@@ -87,6 +92,7 @@ class Stay {
         'out': quotedOut?.toIso8601String(),
         'source': source,
         'link': link,
+        'taxesIncluded': taxesIncluded,
       };
 
   static Stay? fromJson(Map<String, dynamic> json) {
@@ -105,6 +111,7 @@ class Stay {
       quotedOut: DateTime.tryParse('${json['out']}'),
       source: '${json['source'] ?? 'google'}',
       link: '${json['link'] ?? ''}',
+      taxesIncluded: json['taxesIncluded'] is bool ? json['taxesIncluded'] as bool : true,
     );
   }
 
@@ -259,6 +266,27 @@ String? _stayTotalText(List record) {
   return null;
 }
 
+/// Il totale tasse/costi incluse che Google mette nel dettaglio del prezzo
+/// (`record[6][2][44]`: [base senza tasse, tasse/costi..., totale]).
+/// Quando il testo di `block[9]` e' solo la base (o non include qualche voce)
+/// vincere questo numero, cosi' la classifica confronta totali veri.
+double? _stayBreakdownTotal(List record) {
+  try {
+    final block = record[6][2][44];
+    if (block is! List || block.length < 2) return null;
+    final values = [
+      for (final value in block)
+        if (value is num && value.isFinite && value > 0) value.toDouble(),
+    ];
+    if (values.length < 2) return null;
+    final last = block.last;
+    if (last is num && last.isFinite && last > 0) return last.toDouble();
+    final sum = values.fold<double>(0, (total, value) => total + value);
+    return sum > 0 ? sum : null;
+  } catch (_) {}
+  return null;
+}
+
 String _nightlyText(List record) {
   try {
     final block = record[6][2][1];
@@ -332,7 +360,9 @@ void _collect(dynamic obj, List<List> found) {
       obj[1] is String &&
       (obj[1] as String).trim().isNotEmpty &&
       !nonPropertyTitles.contains((obj[1] as String).trim().toLowerCase()) &&
-      (_stayTotalText(obj) != null || _nightlyText(obj).isNotEmpty)) {
+      (_stayTotalText(obj) != null ||
+          _stayBreakdownTotal(obj) != null ||
+          _nightlyText(obj).isNotEmpty)) {
     found.add(obj);
     return;
   }
@@ -385,12 +415,15 @@ StaySearch parseStays(
         continue;
       }
     }
-    final total = _stayTotalText(record);
+    final totalText = _stayTotalText(record);
+    final breakdown = _stayBreakdownTotal(record);
+    final fromText = _toNumber(totalText);
+    final price = breakdown != null ? breakdown.round() : fromText;
     final gcids = _gcids(record);
     stays.add(Stay(
       name: (record[1] as String).trim(),
-      totalPrice: _toNumber(total),
-      priceText: total ?? '',
+      totalPrice: price,
+      priceText: (fromText != null && fromText == price) ? (totalText ?? '') : (price != null ? '$price €' : ''),
       nightlyText: _nightlyText(record),
       address: _address(record),
       kind: classifyStay(gcids, rentalsMode: rentalsMode),

@@ -24,6 +24,19 @@ class Destination {
   final double transfer; // aeroporto -> centro, andata e ritorno
 }
 
+/// Orari di una tratta di volo, quando la fonte li conosce.
+class FlightTimes {
+  const FlightTimes({this.departTime, this.arriveTime, this.durationMinutes, this.stops});
+
+  final String? departTime; // 'HH:mm'
+  final String? arriveTime; // 'HH:mm'
+  final int? durationMinutes;
+  final int? stops;
+
+  bool get hasAny =>
+      departTime != null || arriveTime != null || durationMinutes != null || stops != null;
+}
+
 /// Un viaggio completo, con la scomposizione che rende confrontabile il totale.
 class TripOption {
   TripOption({
@@ -45,6 +58,9 @@ class TripOption {
     this.twoOneWays = false,
     this.currency = 'EUR',
     this.airlines = const [],
+    this.outbound = const FlightTimes(),
+    this.inbound = const FlightTimes(),
+    this.accessKm = 0,
   });
 
   final Destination destination;
@@ -68,7 +84,21 @@ class TripOption {
   final String currency;
   final List<String> airlines;
 
+  /// Orari del volo di andata e di ritorno (vuoti se la fonte non li da').
+  final FlightTimes outbound;
+  final FlightTimes inbound;
+
+  /// Km stimati per arrivare all'aeroporto di partenza (0 = non noti).
+  final double accessKm;
+
   double get total => flight + stay + access + transfer;
+
+  /// Km stimati del trasferimento aeroporto -> citta': dal prezzo, se non
+  /// sono registrati da nessuna parte.
+  double get transferEstimateKm => estimateKmFromFare(transfer);
+
+  /// Km stimati casa -> aeroporto: quelli veri se ci sono, altrimenti dal prezzo.
+  double get accessEstimateKm => accessKm > 0 ? accessKm : estimateKmFromFare(access);
 
   static const _months = [
     'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
@@ -521,7 +551,9 @@ class Engine {
                   ),
                 )
                   ..carrier = carrier
-                  ..twoOneWays = true);
+                  ..twoOneWays = true
+                  ..outbound = _googleTimes(fare)
+                  ..inbound = _googleTimes(back));
                 candidate.carrierHint =
                     '$carrier: ${fare.price.toStringAsFixed(0)} € out + '
                     '${back.price.toStringAsFixed(0)} € back = '
@@ -581,7 +613,9 @@ class Engine {
             ),
           )
             ..carrier = out.carrier == back.carrier ? out.carrier : '${out.carrier} + ${back.carrier}'
-            ..twoOneWays = true;
+            ..twoOneWays = true
+            ..outbound = _googleTimes(out)
+            ..inbound = _googleTimes(back);
           shortlist.add(candidate);
           stats.googleGaps++;
         } catch (error) {
@@ -657,7 +691,9 @@ class Engine {
                 ),
               )
                 ..carrier = out.carrier == back.carrier ? out.carrier : '${out.carrier} + ${back.carrier}'
-                ..twoOneWays = true);
+                ..twoOneWays = true
+                ..outbound = _googleTimes(out)
+                ..inbound = _googleTimes(back));
               stats.googleGaps++;
             } catch (error) {
               stats.errors.add('sweep ${dest.city}: $error');
@@ -857,6 +893,9 @@ class Engine {
       twoOneWays: candidate.twoOneWays,
       staySource: stay.source,
       airlines: const ['low-cost'],
+      outbound: candidate.outbound,
+      inbound: candidate.inbound,
+      accessKm: _accessKm(origins, candidate.trip.origin),
     );
   }
 
@@ -865,6 +904,28 @@ class Engine {
       if (origin.airport.iata == airport) return origin.cost;
     }
     return origins.first.cost;
+  }
+
+  double _accessKm(List<Access> origins, String airport) {
+    for (final origin in origins) {
+      if (origin.airport.iata == airport) return origin.distanceKm;
+    }
+    return origins.first.distanceKm;
+  }
+
+  /// Gli orari che Google Flights sa dare per una tratta.
+  static FlightTimes _googleTimes(GoogleFare fare) {
+    String? clock(DateTime? value) {
+      if (value == null) return null;
+      return '${value.hour.toString().padLeft(2, '0')}:${value.minute.toString().padLeft(2, '0')}';
+    }
+
+    return FlightTimes(
+      departTime: clock(fare.departTime),
+      arriveTime: clock(fare.arriveTime),
+      durationMinutes: fare.durationMinutes,
+      stops: fare.stops,
+    );
   }
 
   String _originCity(List<Access> origins, String airport) {
@@ -913,10 +974,19 @@ class Engine {
 }
 
 class _Candidate {
-  _Candidate(this.destination, this.trip);
+  _Candidate(this.destination, this.trip) {
+    if (trip.departTime != null || trip.retTime != null) {
+      outbound = FlightTimes(departTime: trip.departTime);
+      inbound = FlightTimes(departTime: trip.retTime);
+    }
+  }
 
   final Destination destination;
   RoundTripFare trip;
+
+  /// Orari letti da Ryanair (partenza) o da Google (partenza, arrivo, durata).
+  FlightTimes outbound = const FlightTimes();
+  FlightTimes inbound = const FlightTimes();
 
   /// Chi vola davvero a quel prezzo: Ryanair, o la compagnia che Google ha
   /// trovato piu' economica sulla stessa rotta e sulle stesse date.

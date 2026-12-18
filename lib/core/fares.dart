@@ -12,6 +12,13 @@ int daysBetween(DateTime from, DateTime to) {
 String _ymd(DateTime day) =>
     '${day.year.toString().padLeft(4, '0')}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}';
 
+/// Data con l'ora quando c'e': la cache non deve perdere l'orario del volo.
+String _stamp(DateTime day) {
+  final clock = RoundTripFare._clock(day);
+  if (clock == null) return _ymd(day);
+  return '${_ymd(day)}T$clock:00';
+}
+
 /// Una tariffa di sola andata letta da una compagnia.
 class Fare {
   const Fare({
@@ -66,11 +73,24 @@ class RoundTripFare {
 
   int get nights => daysBetween(depart, ret);
 
+  /// Orario di partenza 'HH:mm' se la fonte lo conosce, altrimenti null.
+  String? get departTime => _clock(depart);
+
+  /// Orario di partenza del volo di ritorno, se noto.
+  String? get retTime => _clock(ret);
+
+  static String? _clock(DateTime day) {
+    if (day.hour == 0 && day.minute == 0) return null;
+    final hour = day.hour.toString().padLeft(2, '0');
+    final minute = day.minute.toString().padLeft(2, '0');
+    return '$hour:$minute';
+  }
+
   Map<String, dynamic> toJson() => {
         'origin': origin,
         'destination': destination,
-        'depart': _ymd(depart),
-        'ret': _ymd(ret),
+        'depart': _stamp(depart),
+        'ret': _stamp(ret),
         'price': price,
         'currency': currency,
       };

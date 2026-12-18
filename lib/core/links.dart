@@ -10,9 +10,6 @@ String flightLink(String originIata, String destIata, DateTime depart, DateTime 
   return 'https://www.google.com/travel/flights?q=${Uri.encodeQueryComponent(query)}';
 }
 
-String googleHotelsLink(String name, String city) =>
-    'https://www.google.com/travel/search?q=${Uri.encodeQueryComponent('$name $city')}';
-
 String bookingLink(String name, String city, DateTime checkIn, DateTime checkOut, int adults) =>
     'https://www.booking.com/searchresults.html?ss=${Uri.encodeQueryComponent('$name $city')}'
     '&checkin=${_iso(checkIn)}&checkout=${_iso(checkOut)}&group_adults=$adults&no_rooms=1'
@@ -44,17 +41,36 @@ String airbnbLink(String city, DateTime checkIn, DateTime checkOut, int adults) 
   return (label: 'booking.com', url: bookingLink(name, city, checkIn, checkOut, adults));
 }
 
-/// Andata E ritorno: Google Maps fa il giro casa -> aeroporto -> casa
-/// mettendo l'aeroporto come tappa e la casa anche come destinazione.
-String groundLink(String homeTown, String airportIata) =>
-    'https://www.google.com/maps/dir/?api=1&origin=${Uri.encodeQueryComponent(homeTown)}'
-    '&destination=${Uri.encodeQueryComponent(homeTown)}'
-    '&waypoints=${Uri.encodeQueryComponent('$airportIata airport')}&travelmode=transit';
+/// Treno: Trainline accetta i nomi delle citta' e la data nel link.
+String trainlineLink(String from, String to, DateTime date) =>
+    'https://www.thetrainline.com/book/results'
+    '?origin=${Uri.encodeQueryComponent(from)}'
+    '&destination=${Uri.encodeQueryComponent(to)}'
+    '&outwardDate=${Uri.encodeQueryComponent('${_iso(date)}T09:00:00')}'
+    '&outwardDateType=departAfter'
+    '&journeySearchType=single';
 
-String transferLink(String airportIata, String city) =>
-    'https://www.google.com/maps/dir/?api=1&origin=${Uri.encodeQueryComponent('$airportIata airport')}'
-    '&destination=${Uri.encodeQueryComponent('$airportIata airport')}'
-    '&waypoints=${Uri.encodeQueryComponent(city)}&travelmode=transit';
+/// Bus: FlixBus vuole la data nel formato gg.mm.aaaa.
+String flixbusLink(String from, String to, DateTime date) {
+  final day = '${date.day.toString().padLeft(2, '0')}.'
+      '${date.month.toString().padLeft(2, '0')}.${date.year}';
+  return 'https://shop.flixbus.it/search'
+      '?departureCity=${Uri.encodeQueryComponent(from)}'
+      '&arrivalCity=${Uri.encodeQueryComponent(to)}'
+      '&rideDate=$day&adult=1';
+}
+
+/// I siti dove si compra il biglietto per un trasferimento, gia' impostati con
+/// partenza, arrivo e data. Al tocco si sceglie fra treno e bus.
+List<({String mode, String label, String url})> transferOptions({
+  required String from,
+  required String to,
+  required DateTime date,
+}) =>
+    [
+      (mode: 'train', label: 'Trainline', url: trainlineLink(from, to, date)),
+      (mode: 'bus', label: 'FlixBus', url: flixbusLink(from, to, date)),
+    ];
 
 String _iso(DateTime day) =>
     '${day.year.toString().padLeft(4, '0')}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}';
