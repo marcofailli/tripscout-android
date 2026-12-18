@@ -49,6 +49,12 @@ void main() {
       expect(intent.months, [6]);
     });
 
+    test('"wherever is cheapest" non limita a nessun posto', () {
+      final intent = parseIntent('wherever is cheapest');
+      expect(intent.countries, isEmpty);
+      expect(intent.summary, contains('wherever is cheapest'));
+    });
+
     test('testo vuoto: ovunque in Europa', () {
       final intent = parseIntent('   ');
       expect(intent.anywhere, isTrue);

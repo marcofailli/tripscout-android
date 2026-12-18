@@ -203,7 +203,9 @@ class TravelIntent {
     final bits = <String>[];
     if (airports.isNotEmpty) {
       bits.add(airports.join('/'));
-    } else if (countries.isEmpty || _sameAs(countries, europeanCountries)) {
+    } else if (countries.isEmpty) {
+      bits.add('wherever is cheapest');
+    } else if (_sameAs(countries, europeanCountries)) {
       bits.add('anywhere in Europe');
     } else {
       bits.add(countries.join(', '));
