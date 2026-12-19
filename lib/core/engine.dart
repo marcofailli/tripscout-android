@@ -26,7 +26,12 @@ class Destination {
 
 /// Orari di una tratta di volo, quando la fonte li conosce.
 class FlightTimes {
-  const FlightTimes({this.departTime, this.arriveTime, this.durationMinutes, this.stops});
+  const FlightTimes({
+    this.departTime,
+    this.arriveTime,
+    this.durationMinutes,
+    this.stops,
+  });
 
   final String? departTime; // 'HH:mm'
   final String? arriveTime; // 'HH:mm'
@@ -34,7 +39,10 @@ class FlightTimes {
   final int? stops;
 
   bool get hasAny =>
-      departTime != null || arriveTime != null || durationMinutes != null || stops != null;
+      departTime != null ||
+      arriveTime != null ||
+      durationMinutes != null ||
+      stops != null;
 }
 
 /// Un viaggio completo, con la scomposizione che rende confrontabile il totale.
@@ -98,10 +106,22 @@ class TripOption {
   double get transferEstimateKm => estimateKmFromFare(transfer);
 
   /// Km stimati casa -> aeroporto: quelli veri se ci sono, altrimenti dal prezzo.
-  double get accessEstimateKm => accessKm > 0 ? accessKm : estimateKmFromFare(access);
+  double get accessEstimateKm =>
+      accessKm > 0 ? accessKm : estimateKmFromFare(access);
 
   static const _months = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
   ];
 
   static String _day(DateTime day) {
@@ -218,27 +238,27 @@ class SearchStats {
   Duration elapsed = Duration.zero;
 
   Map<String, dynamic> toJson() => {
-        'fare_requests': fareRequests,
-        'hotel_requests': hotelRequests,
-        'google_checks': googleChecks,
-        'google_wins': googleWins,
-        'google_gaps': googleGaps,
-        'web_calls': webCalls,
-        'web_stays': webStays,
-        'web_wins': webWins,
-        'hotel_blocked': hotelBlocked,
-        'hotel_streak': hotelStreak,
-        'hotel_records': hotelRecords,
-        'hotel_dropped_other_dates': hotelDroppedOtherDates,
-        'hotel_dropped_outlier': hotelDroppedOutlier,
-        'candidates': candidates,
-        'priced': priced,
-        'cache_hits': cacheHits,
-        'retries': retries,
-        'elapsed_seconds': elapsed.inMilliseconds / 1000,
-        'notes': notes,
-        'errors': errors,
-      };
+    'fare_requests': fareRequests,
+    'hotel_requests': hotelRequests,
+    'google_checks': googleChecks,
+    'google_wins': googleWins,
+    'google_gaps': googleGaps,
+    'web_calls': webCalls,
+    'web_stays': webStays,
+    'web_wins': webWins,
+    'hotel_blocked': hotelBlocked,
+    'hotel_streak': hotelStreak,
+    'hotel_records': hotelRecords,
+    'hotel_dropped_other_dates': hotelDroppedOtherDates,
+    'hotel_dropped_outlier': hotelDroppedOutlier,
+    'candidates': candidates,
+    'priced': priced,
+    'cache_hits': cacheHits,
+    'retries': retries,
+    'elapsed_seconds': elapsed.inMilliseconds / 1000,
+    'notes': notes,
+    'errors': errors,
+  };
 }
 
 class SearchResult {
@@ -250,7 +270,8 @@ class SearchResult {
 }
 
 typedef HttpGet = Future<String> Function(Uri url);
-typedef HttpPost = Future<String> Function(Uri url, String body, Map<String, String> headers);
+typedef HttpPost =
+    Future<String> Function(Uri url, String body, Map<String, String> headers);
 
 /// Un piccolo TTL cache: le stesse date in una sessione non si richiedono due volte.
 class TtlCache<T> {
@@ -292,8 +313,11 @@ class Engine {
     this.disk,
     this.web,
     this.network,
-  })  : hotelCache = hotelCache ?? TtlCache<StaySearch>(const Duration(hours: 6)),
-        fareCache = fareCache ?? TtlCache<List<RoundTripFare>>(const Duration(minutes: 30));
+  }) : hotelCache =
+           hotelCache ?? TtlCache<StaySearch>(const Duration(hours: 6)),
+       fareCache =
+           fareCache ??
+           TtlCache<List<RoundTripFare>>(const Duration(minutes: 30));
 
   final AirportTable airports;
   final HttpGet get;
@@ -332,12 +356,17 @@ class Engine {
 
   /// Retry con backoff e limite di frequenza **per host**: Google e Ryanair non
   /// si rallentano a vicenda, e un errore su una citta' non ferma la ricerca.
-  Future<T> _guarded<T>(Future<T> Function() action, SearchStats stats,
-      {String host = '', Duration? interval}) async {
+  Future<T> _guarded<T>(
+    Future<T> Function() action,
+    SearchStats stats, {
+    String host = '',
+    Duration? interval,
+  }) async {
     final spacing = interval ?? minInterval;
     for (var attempt = 0; attempt <= retries; attempt++) {
       try {
-        final last = _lastByHost[host] ?? DateTime.fromMillisecondsSinceEpoch(0);
+        final last =
+            _lastByHost[host] ?? DateTime.fromMillisecondsSinceEpoch(0);
         final wait = spacing - DateTime.now().difference(last);
         if (wait > Duration.zero) await Future<void>.delayed(wait);
         _lastByHost[host] = DateTime.now();
@@ -352,7 +381,11 @@ class Engine {
   }
 
   /// Esegue `body` su tutti gli elementi con al massimo `limit` in volo.
-  Future<void> forEachLimited<T>(List<T> items, int limit, Future<void> Function(T) body) async {
+  Future<void> forEachLimited<T>(
+    List<T> items,
+    int limit,
+    Future<void> Function(T) body,
+  ) async {
     final queue = List<T>.from(items);
     Future<void> worker() async {
       while (queue.isNotEmpty) {
@@ -362,7 +395,11 @@ class Engine {
     }
 
     final workers = <Future<void>>[
-      for (var index = 0; index < math.min(math.max(1, limit), math.max(1, items.length)); index++)
+      for (
+        var index = 0;
+        index < math.min(math.max(1, limit), math.max(1, items.length));
+        index++
+      )
         worker(),
     ];
     await Future.wait(workers);
@@ -391,7 +428,8 @@ class Engine {
     final slices = _windowSlices(query);
     for (final code in originCodes) {
       try {
-        final cacheKey = 'rt:$code:${isoDate(query.windowStart)}:${isoDate(query.windowEnd)}:'
+        final cacheKey =
+            'rt:$code:${isoDate(query.windowStart)}:${isoDate(query.windowEnd)}:'
             '${query.nightsMin}:${query.nightsMax}:${slices.length}';
         final cached = fareCache.get(cacheKey);
         if (cached != null) {
@@ -399,11 +437,15 @@ class Engine {
           stats.cacheHits++;
           continue;
         }
-        final stored = await disk?.get<List>(cacheKey, const Duration(minutes: 30));
+        final stored = await disk?.get<List>(
+          cacheKey,
+          const Duration(minutes: 30),
+        );
         if (stored != null) {
           final restored = [
             for (final row in stored)
-              if (row is Map) RoundTripFare.fromJson(row.cast<String, dynamic>()),
+              if (row is Map)
+                RoundTripFare.fromJson(row.cast<String, dynamic>()),
           ].whereType<RoundTripFare>().toList();
           if (restored.isNotEmpty) {
             fareCache.put(cacheKey, restored);
@@ -412,7 +454,9 @@ class Engine {
             continue;
           }
         }
-        final client = RyanairFares((uri) => _guarded(() => get(uri), stats, host: 'ryanair'));
+        final client = RyanairFares(
+          (uri) => _guarded(() => get(uri), stats, host: 'ryanair'),
+        );
         final collected = <String, RoundTripFare>{};
         for (final slice in slices) {
           final trips = await client.roundTrips(
@@ -426,12 +470,15 @@ class Engine {
           );
           stats.fareRequests++;
           for (final trip in trips) {
-            final key = '${trip.destination}:${isoDate(trip.depart)}:${isoDate(trip.ret)}';
+            final key =
+                '${trip.destination}:${isoDate(trip.depart)}:${isoDate(trip.ret)}';
             final current = collected[key];
-            if (current == null || trip.price < current.price) collected[key] = trip;
+            if (current == null || trip.price < current.price)
+              collected[key] = trip;
           }
         }
-        final trips = collected.values.toList()..sort((a, b) => a.price.compareTo(b.price));
+        final trips = collected.values.toList()
+          ..sort((a, b) => a.price.compareTo(b.price));
         fareCache.put(cacheKey, trips);
         await disk?.put(cacheKey, [for (final trip in trips) trip.toJson()]);
         tripsByOrigin[code] = trips;
@@ -450,30 +497,40 @@ class Engine {
     final cheapest = <String, RoundTripFare>{};
     for (final entry in tripsByOrigin.entries) {
       for (final trip in entry.value) {
-        if (query.weekdays.isNotEmpty && !query.weekdays.contains(trip.depart.weekday)) continue;
-        if (trip.nights < query.nightsMin || trip.nights > query.nightsMax) continue;
-        final key = '${trip.destination}:${isoDate(trip.depart)}:${isoDate(trip.ret)}';
+        if (query.weekdays.isNotEmpty &&
+            !query.weekdays.contains(trip.depart.weekday))
+          continue;
+        if (trip.nights < query.nightsMin || trip.nights > query.nightsMax)
+          continue;
+        final key =
+            '${trip.destination}:${isoDate(trip.depart)}:${isoDate(trip.ret)}';
         final current = cheapest[key];
         if (current == null || trip.price < current.price) cheapest[key] = trip;
       }
     }
     final perCity = <String, List<_Candidate>>{};
     for (final destination in query.destinations) {
-      final options = cheapest.values
-          .where((trip) =>
-              destination.airports.contains(trip.destination) &&
-              originCodes.contains(trip.origin))
-          .toList()
-        ..sort((a, b) => a.price.compareTo(b.price));
+      final options =
+          cheapest.values
+              .where(
+                (trip) =>
+                    destination.airports.contains(trip.destination) &&
+                    originCodes.contains(trip.origin),
+              )
+              .toList()
+            ..sort((a, b) => a.price.compareTo(b.price));
       if (options.isEmpty) continue;
       // La chiave include il paese: a Londra una citta' sola, ma "London" in
       // Ontario e' un'altra cosa.
       perCity['${destination.city}|${destination.country}'] = [
-        for (final trip in options.take(math.max(1, query.datePairsPerCity))) _Candidate(destination, trip)
+        for (final trip in options.take(math.max(1, query.datePairsPerCity)))
+          _Candidate(destination, trip),
       ];
     }
     stats.candidates = perCity.values.fold(0, (sum, list) => sum + list.length);
-    onProgress?.call('${stats.candidates} candidate trips across ${perCity.length} cities');
+    onProgress?.call(
+      '${stats.candidates} candidate trips across ${perCity.length} cities',
+    );
 
     // La shortlist non e' "i voli piu' economici in assoluto": un volo da 20 €
     // verso una citta' cara non deve mangiare il posto di uno da 40 € verso una
@@ -489,21 +546,28 @@ class Engine {
     final candidates = perCity.values.expand((list) => list).toList()
       ..sort((a, b) => a.flight.compareTo(b.flight));
     if (candidates.isEmpty) {
-      stats.notes.add('no low-cost fare connects ${originCodes.join("/")} to the chosen cities in that window');
+      stats.notes.add(
+        'no low-cost fare connects ${originCodes.join("/")} to the chosen cities in that window',
+      );
       stats.elapsed = watch.elapsed;
       return SearchResult(const [], origins, stats);
     }
     candidates.sort((a, b) => a.flight.compareTo(b.flight));
     // 2.5 Google Flights conosce tutte le compagnie: se su quella rotta, a
     //     quelle date, qualcuno vola piu' economico di Ryanair, vince lui.
-    final google = GoogleFlights(get, minInterval: googleInterval, onRetry: () => stats.retries++);
+    final google = GoogleFlights(
+      get,
+      minInterval: googleInterval,
+      onRetry: () => stats.retries++,
+    );
     final rivals = <_Candidate>[];
     if (query.googleChecks > 0) {
       var checked = 0;
       for (final candidate in shortlist) {
         if (checked >= query.googleChecks) break;
         onProgress?.call(
-            'real fares ${checked + 1}/${query.googleChecks} · ${candidate.destination.city}');
+          'real fares ${checked + 1}/${query.googleChecks} · ${candidate.destination.city}',
+        );
         try {
           // Una tratta sola: la pagina senza Javascript di Google serve solo
           // l'andata (l'andata-ritorno arriva vuota), quindi la uso come
@@ -517,7 +581,8 @@ class Engine {
           stats.googleChecks++;
           if (fare == null) {
             stats.notes.add(
-                'google ${candidate.trip.origin}->${candidate.trip.destination} ${isoDate(candidate.depart)}: nessuna tariffa nella risposta');
+              'google ${candidate.trip.origin}->${candidate.trip.destination} ${isoDate(candidate.depart)}: nessuna tariffa nella risposta',
+            );
           }
           if (fare != null) {
             final perLeg = candidate.flight / 2;
@@ -539,21 +604,23 @@ class Engine {
                 final carrier = fare.carrier == back.carrier
                     ? fare.carrier
                     : '${fare.carrier} + ${back.carrier}';
-                rivals.add(_Candidate(
-                  candidate.destination,
-                  RoundTripFare(
-                    origin: candidate.trip.origin,
-                    destination: candidate.trip.destination,
-                    depart: candidate.depart,
-                    ret: candidate.ret,
-                    price: fare.price + back.price,
-                    currency: 'EUR',
-                  ),
-                )
-                  ..carrier = carrier
-                  ..twoOneWays = true
-                  ..outbound = _googleTimes(fare)
-                  ..inbound = _googleTimes(back));
+                rivals.add(
+                  _Candidate(
+                      candidate.destination,
+                      RoundTripFare(
+                        origin: candidate.trip.origin,
+                        destination: candidate.trip.destination,
+                        depart: candidate.depart,
+                        ret: candidate.ret,
+                        price: fare.price + back.price,
+                        currency: 'EUR',
+                      ),
+                    )
+                    ..carrier = carrier
+                    ..twoOneWays = true
+                    ..outbound = _googleTimes(fare)
+                    ..inbound = _googleTimes(back),
+                );
                 candidate.carrierHint =
                     '$carrier: ${fare.price.toStringAsFixed(0)} € out + '
                     '${back.price.toStringAsFixed(0)} € back = '
@@ -579,7 +646,8 @@ class Engine {
       final gapOrigin = gapOrigins.first;
       for (final seed in shortlist.take(query.googleGapCities).toList()) {
         onProgress?.call(
-            'also from ${gapOrigin.airport.iata}: ${seed.destination.city}');
+          'also from ${gapOrigin.airport.iata}: ${seed.destination.city}',
+        );
         try {
           final out = await google.cheapest(
             from: gapOrigin.airport.iata,
@@ -588,7 +656,9 @@ class Engine {
             adults: query.adults,
           );
           if (out == null) {
-            stats.notes.add('google ${gapOrigin.airport.iata}->${seed.trip.destination}: nessuna tariffa');
+            stats.notes.add(
+              'google ${gapOrigin.airport.iata}->${seed.trip.destination}: nessuna tariffa',
+            );
             continue;
           }
           final back = await google.cheapest(
@@ -598,24 +668,29 @@ class Engine {
             adults: query.adults,
           );
           if (back == null) {
-            stats.notes.add('google ${seed.trip.destination}->${gapOrigin.airport.iata}: nessuna tariffa');
+            stats.notes.add(
+              'google ${seed.trip.destination}->${gapOrigin.airport.iata}: nessuna tariffa',
+            );
             continue;
           }
-          final candidate = _Candidate(
-            seed.destination,
-            RoundTripFare(
-              origin: gapOrigin.airport.iata,
-              destination: seed.trip.destination,
-              depart: seed.depart,
-              ret: seed.ret,
-              price: out.price + back.price,
-              currency: 'EUR',
-            ),
-          )
-            ..carrier = out.carrier == back.carrier ? out.carrier : '${out.carrier} + ${back.carrier}'
-            ..twoOneWays = true
-            ..outbound = _googleTimes(out)
-            ..inbound = _googleTimes(back);
+          final candidate =
+              _Candidate(
+                  seed.destination,
+                  RoundTripFare(
+                    origin: gapOrigin.airport.iata,
+                    destination: seed.trip.destination,
+                    depart: seed.depart,
+                    ret: seed.ret,
+                    price: out.price + back.price,
+                    currency: 'EUR',
+                  ),
+                )
+                ..carrier = out.carrier == back.carrier
+                    ? out.carrier
+                    : '${out.carrier} + ${back.carrier}'
+                ..twoOneWays = true
+                ..outbound = _googleTimes(out)
+                ..inbound = _googleTimes(back);
           shortlist.add(candidate);
           stats.googleGaps++;
         } catch (error) {
@@ -643,10 +718,15 @@ class Engine {
             byAirport[code] = d;
           }
         }
-        final pool = network!.directFrom(origin.airport.iata).where(
-              (code) => !already.contains(code) && byAirport.containsKey(code),
-            ).toList()
-          ..sort();
+        final pool =
+            network!
+                .directFrom(origin.airport.iata)
+                .where(
+                  (code) =>
+                      !already.contains(code) && byAirport.containsKey(code),
+                )
+                .toList()
+              ..sort();
         if (pool.isNotEmpty) {
           final start = _sweepCursor % pool.length;
           _sweepCursor += query.sweepCities;
@@ -666,7 +746,9 @@ class Engine {
                 adults: query.adults,
               );
               if (out == null) {
-                stats.notes.add('google ${origin.airport.iata}->$code: nessuna tariffa');
+                stats.notes.add(
+                  'google ${origin.airport.iata}->$code: nessuna tariffa',
+                );
                 continue;
               }
               final back = await google.cheapest(
@@ -676,24 +758,30 @@ class Engine {
                 adults: query.adults,
               );
               if (back == null) {
-                stats.notes.add('google $code->${origin.airport.iata}: nessuna tariffa');
+                stats.notes.add(
+                  'google $code->${origin.airport.iata}: nessuna tariffa',
+                );
                 continue;
               }
-              shortlist.add(_Candidate(
-                dest,
-                RoundTripFare(
-                  origin: origin.airport.iata,
-                  destination: code,
-                  depart: seed.depart,
-                  ret: seed.ret,
-                  price: out.price + back.price,
-                  currency: 'EUR',
-                ),
-              )
-                ..carrier = out.carrier == back.carrier ? out.carrier : '${out.carrier} + ${back.carrier}'
-                ..twoOneWays = true
-                ..outbound = _googleTimes(out)
-                ..inbound = _googleTimes(back));
+              shortlist.add(
+                _Candidate(
+                    dest,
+                    RoundTripFare(
+                      origin: origin.airport.iata,
+                      destination: code,
+                      depart: seed.depart,
+                      ret: seed.ret,
+                      price: out.price + back.price,
+                      currency: 'EUR',
+                    ),
+                  )
+                  ..carrier = out.carrier == back.carrier
+                      ? out.carrier
+                      : '${out.carrier} + ${back.carrier}'
+                  ..twoOneWays = true
+                  ..outbound = _googleTimes(out)
+                  ..inbound = _googleTimes(back),
+              );
               stats.googleGaps++;
             } catch (error) {
               stats.errors.add('sweep ${dest.city}: $error');
@@ -709,7 +797,9 @@ class Engine {
     final priced = <TripOption>[];
     var done = 0;
     await forEachLimited(shortlist, hotelConcurrency, (candidate) async {
-      onProgress?.call('rooms ${done + 1}/${shortlist.length} · ${candidate.destination.city}');
+      onProgress?.call(
+        'rooms ${done + 1}/${shortlist.length} · ${candidate.destination.city}',
+      );
       TripOption? option;
       try {
         option = await _priceCandidate(candidate, query, origins, stats);
@@ -723,9 +813,11 @@ class Engine {
     stats.priced = priced.length;
     priced.sort((a, b) => a.total.compareTo(b.total));
     if (priced.isEmpty) {
-      stats.notes.add(stats.hotelBlocked > 0
-          ? 'Google Hotels throttled these requests, so no room price could be trusted — try again in a minute'
-          : 'hotels had no availability on the requested dates for the cheapest flights');
+      stats.notes.add(
+        stats.hotelBlocked > 0
+            ? 'Google Hotels throttled these requests, so no room price could be trusted — try again in a minute'
+            : 'hotels had no availability on the requested dates for the cheapest flights',
+      );
     }
     stats.elapsed = watch.elapsed;
     return SearchResult(priced.take(query.top).toList(), origins, stats);
@@ -738,7 +830,8 @@ class Engine {
     SearchStats stats,
   ) async {
     final nights = candidate.nights;
-    final key = '${candidate.destination.city}:${isoDate(candidate.depart)}:${isoDate(candidate.ret)}';
+    final key =
+        '${candidate.destination.city}:${isoDate(candidate.depart)}:${isoDate(candidate.ret)}';
     var search = hotelCache.get(key);
     if (search == null) {
       // La stessa citta' e le stesse date entro sei ore: la risposta e' gia'
@@ -759,11 +852,13 @@ class Engine {
       // meglio fermarsi e dirlo che continuare a chiedere a vuoto.
       if (stats.hotelStreak >= 3) {
         stats.notes.add(
-            'hotel ${candidate.destination.city}: saltato, Google sta bloccando le richieste');
+          'hotel ${candidate.destination.city}: saltato, Google sta bloccando le richieste',
+        );
         return null;
       }
       try {
-        final apartmentsOnly = query.lodging.contains('apartment') && query.lodging.length == 1;
+        final apartmentsOnly =
+            query.lodging.contains('apartment') && query.lodging.length == 1;
         final (url, body) = buildHotelRequest(
           candidate.destination.city,
           candidate.depart,
@@ -772,38 +867,54 @@ class Engine {
           rooms: query.rooms,
           entireHome: apartmentsOnly,
         );
-        var text = await _guarded(() => post(url, body, requestHeaders), stats,
-            host: 'google', interval: googleInterval);
+        var text = await _guarded(
+          () => post(url, body, requestHeaders),
+          stats,
+          host: 'google',
+          interval: googleInterval,
+        );
         stats.hotelRequests++;
         if (text.length < 2000 && !text.contains('wrb.fr')) {
           // pagina di blocco (una risposta valida, anche senza risultati,
           // contiene sempre i chunk `wrb.fr`): una pausa e un secondo tentativo
-          await Future<void>.delayed(Duration(seconds: 3 + 2 * stats.hotelStreak));
-          text = await _guarded(() => post(url, body, requestHeaders), stats,
-              host: 'google', interval: googleInterval);
+          await Future<void>.delayed(
+            Duration(seconds: 3 + 2 * stats.hotelStreak),
+          );
+          text = await _guarded(
+            () => post(url, body, requestHeaders),
+            stats,
+            host: 'google',
+            interval: googleInterval,
+          );
           stats.hotelRequests++;
           if (text.length < 2000 && !text.contains('wrb.fr')) {
             stats.hotelBlocked++;
             stats.hotelStreak++;
-            stats.errors.add('hotel ${candidate.destination.city}: Google ha risposto ${text.length} byte (bloccato)');
+            stats.errors.add(
+              'hotel ${candidate.destination.city}: Google ha risposto ${text.length} byte (bloccato)',
+            );
             return null;
           }
         }
-        search = parseStays(text,
-            checkIn: candidate.depart,
-            checkOut: candidate.ret,
-            rentalsMode: apartmentsOnly);
+        search = parseStays(
+          text,
+          checkIn: candidate.depart,
+          checkOut: candidate.ret,
+          rentalsMode: apartmentsOnly,
+        );
         if (search.blocked) {
           stats.hotelBlocked++;
           stats.hotelStreak++;
           stats.errors.add(
-              'hotel ${candidate.destination.city}: Google ha risposto con un blocco (unusual traffic)');
+            'hotel ${candidate.destination.city}: Google ha risposto con un blocco (unusual traffic)',
+          );
           return null;
         }
         stats.hotelStreak = 0;
         if (search.records == 0) {
           stats.errors.add(
-              'hotel ${candidate.destination.city} ${isoDate(candidate.depart)}: pagina senza strutture (${text.length} byte)');
+            'hotel ${candidate.destination.city} ${isoDate(candidate.depart)}: pagina senza strutture (${text.length} byte)',
+          );
         }
         hotelCache.put(key, search);
         await disk?.put(key, search.toJson());
@@ -827,16 +938,20 @@ class Engine {
     // 3.5 Booking e Airbnb, per le prime citta' della lista: passano da un
     //     browser vero (WebView), che e' l'unico modo per farli rispondere.
     final web = this.web;
-    if (web != null && query.webCities > 0 && stats.webCalls < query.webCities) {
+    if (web != null &&
+        query.webCities > 0 &&
+        stats.webCalls < query.webCities) {
       stats.webCalls++;
       try {
         onProgress?.call('Booking & Airbnb · ${candidate.destination.city}');
-        final extra = await web.stays(
-          candidate.destination.city,
-          candidate.depart,
-          candidate.ret,
-          adults: query.adults,
-        ).timeout(const Duration(seconds: 90));
+        final extra = await web
+            .stays(
+              candidate.destination.city,
+              candidate.depart,
+              candidate.ret,
+              adults: query.adults,
+            )
+            .timeout(const Duration(seconds: 90));
         var usable = extra.where((s) => s.usable).toList();
         if (!query.lodging.contains('any')) {
           usable = usable.where((s) => query.lodging.contains(s.kind)).toList();
@@ -846,7 +961,9 @@ class Engine {
         if (usable.isNotEmpty) {
           final googleBest = stays.isEmpty ? null : stays.first.totalPrice;
           stays.addAll(usable);
-          stays.sort((a, b) => (a.totalPrice ?? 0).compareTo(b.totalPrice ?? 0));
+          stays.sort(
+            (a, b) => (a.totalPrice ?? 0).compareTo(b.totalPrice ?? 0),
+          );
           if (googleBest == null || stays.first.totalPrice! < googleBest) {
             if (googleBest != null) stats.webWins++;
           }
@@ -857,7 +974,9 @@ class Engine {
     }
 
     if (stays.isEmpty) {
-      stats.notes.add('nessuna camera per ${candidate.destination.city} ${isoDate(candidate.depart)}');
+      stats.notes.add(
+        'nessuna camera per ${candidate.destination.city} ${isoDate(candidate.depart)}',
+      );
       return null;
     }
     stays.sort((a, b) => (a.totalPrice ?? 0).compareTo(b.totalPrice ?? 0));
@@ -869,10 +988,15 @@ class Engine {
     }
     final stay = stays.first;
     final access = _accessFor(origins, candidate.trip.origin);
-    final total = candidate.flight + stay.totalPrice! + access + candidate.destination.transfer;
+    final total =
+        candidate.flight +
+        stay.totalPrice! +
+        access +
+        candidate.destination.transfer;
     if (query.budgetTotal != null && total > query.budgetTotal!) {
       stats.notes.add(
-          '${candidate.destination.city} ${isoDate(candidate.depart)}: totale ${total.toStringAsFixed(0)} € oltre il budget');
+        '${candidate.destination.city} ${isoDate(candidate.depart)}: totale ${total.toStringAsFixed(0)} € oltre il budget',
+      );
       return null;
     }
     return TripOption(
@@ -939,15 +1063,22 @@ class Engine {
   /// precedente, cosi' le date di confine non restano scoperte).
   static List<(DateTime, DateTime)> _windowSlices(Query query) {
     final total = daysBetween(query.windowStart, query.windowEnd);
-    final pieces = math.max(1, math.min(query.windowSlices, math.max(1, total ~/ 3)));
+    final pieces = math.max(
+      1,
+      math.min(query.windowSlices, math.max(1, total ~/ 3)),
+    );
     if (pieces <= 1) return [(query.windowStart, query.windowEnd)];
     final span = total / pieces;
     final slices = <(DateTime, DateTime)>[];
     for (var index = 0; index < pieces; index++) {
-      final from = query.windowStart.add(Duration(days: (index * span).floor()));
+      final from = query.windowStart.add(
+        Duration(days: (index * span).floor()),
+      );
       final to = index == pieces - 1
           ? query.windowEnd
-          : query.windowStart.add(Duration(days: ((index + 1) * span).ceil() + 1));
+          : query.windowStart.add(
+              Duration(days: ((index + 1) * span).ceil() + 1),
+            );
       slices.add((from, to.isAfter(query.windowEnd) ? query.windowEnd : to));
     }
     return slices;
@@ -957,10 +1088,13 @@ class Engine {
   /// guarderebbe solo l'inizio e "il piu' economico" sarebbe "il piu' vicino".
   static List<(DateTime, DateTime)> sampleDatePairs(Query query, int count) {
     final all = <(DateTime, DateTime)>[];
-    for (var day = query.windowStart;
-        !day.isAfter(query.windowEnd);
-        day = day.add(const Duration(days: 1))) {
-      if (query.weekdays.isNotEmpty && !query.weekdays.contains(day.weekday)) continue;
+    for (
+      var day = query.windowStart;
+      !day.isAfter(query.windowEnd);
+      day = day.add(const Duration(days: 1))
+    ) {
+      if (query.weekdays.isNotEmpty && !query.weekdays.contains(day.weekday))
+        continue;
       for (var nights = query.nightsMin; nights <= query.nightsMax; nights++) {
         final ret = day.add(Duration(days: nights));
         if (ret.isAfter(query.windowEnd)) continue;
@@ -969,7 +1103,9 @@ class Engine {
     }
     if (all.length <= count) return all;
     final step = all.length / count;
-    return [for (var index = 0; index < count; index++) all[(index * step).floor()]];
+    return [
+      for (var index = 0; index < count; index++) all[(index * step).floor()],
+    ];
   }
 }
 

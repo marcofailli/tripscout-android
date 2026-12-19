@@ -89,11 +89,17 @@ class GoogleFlights {
     return base64Url.encode(bytes).replaceAll('=', '');
   }
 
-  Uri urlFor(String from, String to, DateTime depart, DateTime? ret, int adults) => Uri.parse(
-        'https://www.google.com/travel/flights/search'
-        '?tfs=${tfs(from: from, to: to, depart: depart, ret: ret, adults: adults)}'
-        '&hl=en&curr=EUR',
-      );
+  Uri urlFor(
+    String from,
+    String to,
+    DateTime depart,
+    DateTime? ret,
+    int adults,
+  ) => Uri.parse(
+    'https://www.google.com/travel/flights/search'
+    '?tfs=${tfs(from: from, to: to, depart: depart, ret: ret, adults: adults)}'
+    '&hl=en&curr=EUR',
+  );
 
   /// Il volo più economico per quella rotta e quelle date, o null.
   Future<GoogleFare?> cheapest({
@@ -130,11 +136,18 @@ class GoogleFlights {
       // un altro giorno (Google lo fa quando non c'e' posto), si scarta.
       bool sameDay(DateTime? value, DateTime wanted) =>
           value == null ||
-          (value.year == wanted.year && value.month == wanted.month && value.day == wanted.day);
-      final valid = fares
-          .where((f) => sameDay(f.departTime, depart) && (ret == null || sameDay(f.arriveTime, ret)))
-          .toList()
-        ..sort((a, b) => a.price.compareTo(b.price));
+          (value.year == wanted.year &&
+              value.month == wanted.month &&
+              value.day == wanted.day);
+      final valid =
+          fares
+              .where(
+                (f) =>
+                    sameDay(f.departTime, depart) &&
+                    (ret == null || sameDay(f.arriveTime, ret)),
+              )
+              .toList()
+            ..sort((a, b) => a.price.compareTo(b.price));
       if (valid.isEmpty) return null;
       return valid.first;
     }
@@ -146,14 +159,20 @@ class GoogleFlights {
     if (body.isEmpty) return true;
     if (body.length < 400) return true;
     final lower = body.toLowerCase();
-    if (lower.contains('consent.google') || lower.contains('unusual traffic')) return true;
+    if (lower.contains('consent.google') || lower.contains('unusual traffic'))
+      return true;
     return false;
   }
 
   /// Estrae le tariffe dal blocco `<script class="ds:1">` della pagina.
-  static List<GoogleFare> parse(String html, {Map<String, String>? airlineNames}) {
-    final match = RegExp(r'<script[^>]*class="ds:1"[^>]*>(.*?)</script>', dotAll: true)
-        .firstMatch(html);
+  static List<GoogleFare> parse(
+    String html, {
+    Map<String, String>? airlineNames,
+  }) {
+    final match = RegExp(
+      r'<script[^>]*class="ds:1"[^>]*>(.*?)</script>',
+      dotAll: true,
+    ).firstMatch(html);
     if (match == null) return const [];
     final script = match.group(1)!;
     final split = script.split('data:');
@@ -174,7 +193,8 @@ class GoogleFlights {
       final carriers = payload[7][1][1];
       if (carriers is List && airlineNames != null) {
         for (final row in carriers) {
-          if (row is List && row.length >= 2) airlineNames['${row[0]}'] = '${row[1]}';
+          if (row is List && row.length >= 2)
+            airlineNames['${row[0]}'] = '${row[1]}';
         }
       }
     } catch (_) {}
@@ -189,12 +209,16 @@ class GoogleFlights {
         final priceRow = entry[1];
         if (flight is! List || priceRow is! List || priceRow.isEmpty) continue;
         final priceCell = priceRow[0];
-        final raw = (priceCell is List && priceCell.length > 1) ? priceCell[1] : null;
+        final raw = (priceCell is List && priceCell.length > 1)
+            ? priceCell[1]
+            : null;
         final price = raw is num ? raw.toDouble() : double.tryParse('$raw');
         if (price == null || price <= 0) continue;
 
         final carriersRaw = flight.length > 1 ? flight[1] : null;
-        final codes = carriersRaw is List ? carriersRaw.map((c) => '$c').toList() : <String>[];
+        final codes = carriersRaw is List
+            ? carriersRaw.map((c) => '$c').toList()
+            : <String>[];
         final name = codes
             .map((code) => airlineNames?[code] ?? code)
             .where((n) => n.isNotEmpty)
@@ -210,10 +234,14 @@ class GoogleFlights {
           final first = legs.first;
           final last = legs.last;
           if (first is List && last is List) {
-            departTime = _moment(first.length > 20 ? first[20] : null,
-                first.length > 8 ? first[8] : null);
-            arriveTime = _moment(last.length > 21 ? last[21] : null,
-                last.length > 10 ? last[10] : null);
+            departTime = _moment(
+              first.length > 20 ? first[20] : null,
+              first.length > 8 ? first[8] : null,
+            );
+            arriveTime = _moment(
+              last.length > 21 ? last[21] : null,
+              last.length > 10 ? last[10] : null,
+            );
             var total = 0;
             for (final leg in legs) {
               if (leg is List && leg.length > 11 && leg[11] is num) {
@@ -224,14 +252,16 @@ class GoogleFlights {
           }
         }
 
-        out.add(GoogleFare(
-          price: price,
-          carrier: name.isEmpty ? 'unknown' : name,
-          departTime: departTime,
-          arriveTime: arriveTime,
-          durationMinutes: duration,
-          stops: stops,
-        ));
+        out.add(
+          GoogleFare(
+            price: price,
+            carrier: name.isEmpty ? 'unknown' : name,
+            departTime: departTime,
+            arriveTime: arriveTime,
+            durationMinutes: duration,
+            stops: stops,
+          ),
+        );
       }
     } catch (_) {
       return out;

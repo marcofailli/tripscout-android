@@ -4,7 +4,14 @@ import 'dart:math' as math;
 
 /// Un aeroporto con voli di linea.
 class Airport {
-  const Airport(this.iata, this.name, this.city, this.country, this.lat, this.lon);
+  const Airport(
+    this.iata,
+    this.name,
+    this.city,
+    this.country,
+    this.lat,
+    this.lon,
+  );
 
   final String iata;
   final String name;
@@ -27,6 +34,7 @@ class Access {
 const int maxAirports = 3;
 const double searchRadiusKm = 400;
 const double distanceFactor = 4;
+
 /// Raggio minimo: se l'aeroporto più vicino è a 11 km, un fattore puro 4x
 /// taglierebbe Pisa (60 km) da Prato — e Pisa è spesso la partenza più
 /// economica. Il minimo garantisce che gli scali utili restino in gioco.
@@ -38,7 +46,8 @@ double haversineKm(double lat1, double lon1, double lat2, double lon2) {
   final phi2 = lat2 * math.pi / 180;
   final dPhi = (lat2 - lat1) * math.pi / 180;
   final dLambda = (lon2 - lon1) * math.pi / 180;
-  final a = math.pow(math.sin(dPhi / 2), 2) +
+  final a =
+      math.pow(math.sin(dPhi / 2), 2) +
       math.cos(phi1) * math.cos(phi2) * math.pow(math.sin(dLambda / 2), 2);
   return 2 * radius * math.asin(math.sqrt(a.toDouble()));
 }
@@ -47,7 +56,10 @@ double haversineKm(double lat1, double lon1, double lat2, double lon2) {
 /// Sui casi noti restituisce 8.5 (Firenze), 16.6 (Pisa), 20.2 (Bologna) da Prato.
 (double, String) accessEstimate(double km) {
   final oneWay = math.min(45.0, 2.0 + 0.09 * km);
-  return (double.parse((oneWay * 2).toStringAsFixed(1)), '~${km.round()} km by train or bus (estimate)');
+  return (
+    double.parse((oneWay * 2).toStringAsFixed(1)),
+    '~${km.round()} km by train or bus (estimate)',
+  );
 }
 
 /// Minuti di viaggio stimati da una distanza: 45 km/h di media piu' 10 minuti

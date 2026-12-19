@@ -11,11 +11,13 @@ import 'fares.dart' show daysBetween;
 /// quando le date chieste non hanno disponibilita') il numero e' di un'altra
 /// prenotazione e va scartato, altrimenti il totale del viaggio risulta
 /// sottostimato di circa un fattore pari alle notti.
-const String rpcUrl = 'https://www.google.com/_/TravelFrontendUi/data/batchexecute';
+const String rpcUrl =
+    'https://www.google.com/_/TravelFrontendUi/data/batchexecute';
 const String rpcId = 'AtySUc';
 const String searchReferer = 'https://www.google.com/travel/search';
 const int sortLowestPrice = 3;
-const String consentCookie = 'SOCS=CAESHAgBEhJnd3NfMjAyMzA4MTAtMF9SQzIaAmVuIAEaBgiA_LyaBg';
+const String consentCookie =
+    'SOCS=CAESHAgBEhJnd3NfMjAyMzA4MTAtMF9SQzIaAmVuIAEaBgiA_LyaBg';
 
 const Map<String, String> requestHeaders = {
   'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
@@ -28,17 +30,39 @@ const Map<String, String> requestHeaders = {
 };
 
 const Set<String> nonPropertyTitles = {
-  'closed', 'open', 'sold out', 'unavailable', 'no rooms', 'fully booked', 'chiuso',
+  'closed',
+  'open',
+  'sold out',
+  'unavailable',
+  'no rooms',
+  'fully booked',
+  'chiuso',
 };
 
 const Set<String> hostelGcids = {'hostel', 'youth_hostel'};
 const Set<String> apartmentGcids = {
-  'apartment_building', 'apartment_complex', 'vacation_rental', 'guest_house',
-  'extended_stay_hotel', 'serviced_accommodation',
+  'apartment_building',
+  'apartment_complex',
+  'vacation_rental',
+  'guest_house',
+  'extended_stay_hotel',
+  'serviced_accommodation',
 };
-const Set<String> hotelGcids = {'hotel', 'motel', 'resort_hotel', 'capsule_hotel', 'inn', 'lodging'};
+const Set<String> hotelGcids = {
+  'hotel',
+  'motel',
+  'resort_hotel',
+  'capsule_hotel',
+  'inn',
+  'lodging',
+};
 const Set<String> notLodgingGcids = {
-  'bar', 'sports_bar', 'cafe', 'restaurant', 'event_venue', 'night_club',
+  'bar',
+  'sports_bar',
+  'cafe',
+  'restaurant',
+  'event_venue',
+  'night_club',
 };
 
 /// Una struttura con il prezzo del soggiorno per le date richieste.
@@ -81,19 +105,19 @@ class Stay {
   bool get usable => totalPrice != null && totalPrice! > 0 && taxesIncluded;
 
   Map<String, dynamic> toJson() => {
-        'name': name,
-        'total': totalPrice,
-        'priceText': priceText,
-        'nightlyText': nightlyText,
-        'address': address,
-        'kind': kind,
-        'currency': currency,
-        'in': quotedIn?.toIso8601String(),
-        'out': quotedOut?.toIso8601String(),
-        'source': source,
-        'link': link,
-        'taxesIncluded': taxesIncluded,
-      };
+    'name': name,
+    'total': totalPrice,
+    'priceText': priceText,
+    'nightlyText': nightlyText,
+    'address': address,
+    'kind': kind,
+    'currency': currency,
+    'in': quotedIn?.toIso8601String(),
+    'out': quotedOut?.toIso8601String(),
+    'source': source,
+    'link': link,
+    'taxesIncluded': taxesIncluded,
+  };
 
   static Stay? fromJson(Map<String, dynamic> json) {
     final name = '${json['name'] ?? ''}';
@@ -111,7 +135,9 @@ class Stay {
       quotedOut: DateTime.tryParse('${json['out']}'),
       source: '${json['source'] ?? 'google'}',
       link: '${json['link'] ?? ''}',
-      taxesIncluded: json['taxesIncluded'] is bool ? json['taxesIncluded'] as bool : true,
+      taxesIncluded: json['taxesIncluded'] is bool
+          ? json['taxesIncluded'] as bool
+          : true,
     );
   }
 
@@ -122,7 +148,13 @@ class Stay {
 
 /// Esito di una ricerca: le strutture valide e il perché delle scartate.
 class StaySearch {
-  StaySearch(this.stays, {this.records = 0, this.droppedOtherDates = 0, this.droppedNoRange = 0, this.blocked = false});
+  StaySearch(
+    this.stays, {
+    this.records = 0,
+    this.droppedOtherDates = 0,
+    this.droppedNoRange = 0,
+    this.blocked = false,
+  });
 
   final List<Stay> stays;
   final int records;
@@ -131,11 +163,11 @@ class StaySearch {
   final bool blocked;
 
   Map<String, dynamic> toJson() => {
-        'stays': [for (final stay in stays) stay.toJson()],
-        'records': records,
-        'other': droppedOtherDates,
-        'norange': droppedNoRange,
-      };
+    'stays': [for (final stay in stays) stay.toJson()],
+    'records': records,
+    'other': droppedOtherDates,
+    'norange': droppedNoRange,
+  };
 
   static StaySearch fromJson(Map<String, dynamic> json) {
     final rows = json['stays'];
@@ -145,8 +177,12 @@ class StaySearch {
           if (row is Map) Stay.fromJson(row.cast<String, dynamic>()),
       ].whereType<Stay>().toList(),
       records: json['records'] is num ? (json['records'] as num).round() : 0,
-      droppedOtherDates: json['other'] is num ? (json['other'] as num).round() : 0,
-      droppedNoRange: json['norange'] is num ? (json['norange'] as num).round() : 0,
+      droppedOtherDates: json['other'] is num
+          ? (json['other'] as num).round()
+          : 0,
+      droppedNoRange: json['norange'] is num
+          ? (json['norange'] as num).round()
+          : 0,
     );
   }
 
@@ -157,7 +193,8 @@ class StaySearch {
 
 String _two(int value) => value.toString().padLeft(2, '0');
 
-String isoDate(DateTime day) => '${day.year}-${_two(day.month)}-${_two(day.day)}';
+String isoDate(DateTime day) =>
+    '${day.year}-${_two(day.month)}-${_two(day.day)}';
 
 List<dynamic> _dateSlot(DateTime checkIn, DateTime checkOut) {
   final nights = daysBetween(checkIn, checkOut);
@@ -188,7 +225,10 @@ List<dynamic> _dateSlot(DateTime checkIn, DateTime checkOut) {
   bool freeCancellation = false,
 }) {
   final extras = (adults != 2 || rooms != 1)
-      ? [List.generate(adults, (_) => [3]), rooms]
+      ? [
+          List.generate(adults, (_) => [3]),
+          rooms,
+        ]
       : null;
   final filters = [
     null,
@@ -205,23 +245,34 @@ List<dynamic> _dateSlot(DateTime checkIn, DateTime checkOut) {
     extras,
     [null, _dateSlot(checkIn, checkOut)],
     null,
-    [filters, null, <dynamic>[], [null, null, 1]],
+    [
+      filters,
+      null,
+      <dynamic>[],
+      [null, null, 1],
+    ],
   ];
-  final inner = jsonEncode(['$location hotels', searchParams, [1, null, null, null, null, null, 13, null, 0]]);
+  final inner = jsonEncode([
+    '$location hotels',
+    searchParams,
+    [1, null, null, null, null, null, 13, null, 0],
+  ]);
   final envelope = [
     [
-      [rpcId, inner, null, '1']
-    ]
+      [rpcId, inner, null, '1'],
+    ],
   ];
-  final body = 'f.req=${Uri.encodeQueryComponent(jsonEncode(envelope), encoding: utf8)}';
-  final url = Uri.https('www.google.com', '/_/TravelFrontendUi/data/batchexecute', {
-    'hl': language,
-    'curr': currency,
-    'soc-app': '162',
-    'soc-platform': '1',
-    'soc-device': '1',
-    'rt': 'c',
-  });
+  final body =
+      'f.req=${Uri.encodeQueryComponent(jsonEncode(envelope), encoding: utf8)}';
+  final url =
+      Uri.https('www.google.com', '/_/TravelFrontendUi/data/batchexecute', {
+        'hl': language,
+        'curr': currency,
+        'soc-app': '162',
+        'soc-platform': '1',
+        'soc-device': '1',
+        'rt': 'c',
+      });
   return (url, body);
 }
 
@@ -240,9 +291,14 @@ List<dynamic> wrbPayloads(String text) {
     } catch (_) {
       continue;
     }
-    final rows = (obj is List && obj.isNotEmpty && obj.first is List) ? obj : [obj];
+    final rows = (obj is List && obj.isNotEmpty && obj.first is List)
+        ? obj
+        : [obj];
     for (final row in rows) {
-      if (row is List && row.length >= 3 && row[0] == 'wrb.fr' && row[2] is String) {
+      if (row is List &&
+          row.length >= 3 &&
+          row[0] == 'wrb.fr' &&
+          row[2] is String) {
         try {
           payloads.add(jsonDecode(row[2] as String));
         } catch (_) {}
@@ -258,7 +314,9 @@ String? _stayTotalText(List record) {
     if (block is! List || block.isEmpty) return null;
     final candidates = block.length == 1 ? [block[0]] : [block[1]];
     for (final candidate in candidates) {
-      if (candidate is String && candidate.isNotEmpty && RegExp(r'\d').hasMatch(candidate)) {
+      if (candidate is String &&
+          candidate.isNotEmpty &&
+          RegExp(r'\d').hasMatch(candidate)) {
         return candidate;
       }
     }
@@ -290,7 +348,8 @@ double? _stayBreakdownTotal(List record) {
 String _nightlyText(List record) {
   try {
     final block = record[6][2][1];
-    if (block is List && block.isNotEmpty && block[0] is String) return block[0] as String;
+    if (block is List && block.isNotEmpty && block[0] is String)
+      return block[0] as String;
   } catch (_) {}
   return '';
 }
@@ -385,7 +444,8 @@ StaySearch parseStays(
   DateTime? checkIn,
   DateTime? checkOut,
 }) {
-  if (text.toLowerCase().contains('unusual traffic') || text.contains('/sorry/')) {
+  if (text.toLowerCase().contains('unusual traffic') ||
+      text.contains('/sorry/')) {
     return StaySearch(const [], blocked: true);
   }
   final records = <List>[];
@@ -420,41 +480,60 @@ StaySearch parseStays(
     final fromText = _toNumber(totalText);
     final price = breakdown != null ? breakdown.round() : fromText;
     final gcids = _gcids(record);
-    stays.add(Stay(
-      name: (record[1] as String).trim(),
-      totalPrice: price,
-      priceText: (fromText != null && fromText == price) ? (totalText ?? '') : (price != null ? '$price €' : ''),
-      nightlyText: _nightlyText(record),
-      address: _address(record),
-      kind: classifyStay(gcids, rentalsMode: rentalsMode),
-      currency: currency,
-      quotedIn: quotedIn,
-      quotedOut: quotedOut,
-    ));
+    stays.add(
+      Stay(
+        name: (record[1] as String).trim(),
+        totalPrice: price,
+        priceText: (fromText != null && fromText == price)
+            ? (totalText ?? '')
+            : (price != null ? '$price €' : ''),
+        nightlyText: _nightlyText(record),
+        address: _address(record),
+        kind: classifyStay(gcids, rentalsMode: rentalsMode),
+        currency: currency,
+        quotedIn: quotedIn,
+        quotedOut: quotedOut,
+      ),
+    );
   }
-  stays.sort((a, b) => (a.totalPrice ?? 1 << 30).compareTo(b.totalPrice ?? 1 << 30));
-  return StaySearch(stays,
-      records: records.length, droppedOtherDates: droppedOtherDates, droppedNoRange: droppedNoRange);
+  stays.sort(
+    (a, b) => (a.totalPrice ?? 1 << 30).compareTo(b.totalPrice ?? 1 << 30),
+  );
+  return StaySearch(
+    stays,
+    records: records.length,
+    droppedOtherDates: droppedOtherDates,
+    droppedNoRange: droppedNoRange,
+  );
 }
 
 /// Mediana dei prezzi per notte: serve a scartare le esche (1 euro a notte).
 double? medianNightly(List<Stay> stays, int nights) {
   if (stays.isEmpty || nights <= 0) return null;
-  final values = stays
-      .where((s) => s.usable && (s.totalPrice! / nights) > 0)
-      .map((s) => s.totalPrice! / nights)
-      .toList()
-    ..sort();
+  final values =
+      stays
+          .where((s) => s.usable && (s.totalPrice! / nights) > 0)
+          .map((s) => s.totalPrice! / nights)
+          .toList()
+        ..sort();
   if (values.isEmpty) return null;
   final middle = values.length ~/ 2;
-  return values.length.isOdd ? values[middle] : (values[middle - 1] + values[middle]) / 2;
+  return values.length.isOdd
+      ? values[middle]
+      : (values[middle - 1] + values[middle]) / 2;
 }
 
 /// Tiene solo le strutture il cui prezzo per notte e' plausibile rispetto alla
 /// mediana: le esche da 1-3 euro a notte inquinano la classifica "piu' economico".
-List<Stay> dropOutliers(List<Stay> stays, int nights, {double floorRatio = 0.25}) {
+List<Stay> dropOutliers(
+  List<Stay> stays,
+  int nights, {
+  double floorRatio = 0.25,
+}) {
   final median = medianNightly(stays, nights);
   if (median == null || median <= 0) return stays;
   final floor = math.max(3.0, median * floorRatio);
-  return stays.where((s) => s.usable && (s.totalPrice! / nights) >= floor).toList();
+  return stays
+      .where((s) => s.usable && (s.totalPrice! / nights) >= floor)
+      .toList();
 }

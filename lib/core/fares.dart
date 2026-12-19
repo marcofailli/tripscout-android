@@ -38,7 +38,8 @@ class Fare {
   final String currency;
 
   @override
-  String toString() => '$carrier $origin->$destination ${departure.toIso8601String().substring(0, 10)} $price $currency';
+  String toString() =>
+      '$carrier $origin->$destination ${departure.toIso8601String().substring(0, 10)} $price $currency';
 }
 
 /// Una combinazione andata + ritorno, con le notti calcolate.
@@ -87,13 +88,13 @@ class RoundTripFare {
   }
 
   Map<String, dynamic> toJson() => {
-        'origin': origin,
-        'destination': destination,
-        'depart': _stamp(depart),
-        'ret': _stamp(ret),
-        'price': price,
-        'currency': currency,
-      };
+    'origin': origin,
+    'destination': destination,
+    'depart': _stamp(depart),
+    'ret': _stamp(ret),
+    'price': price,
+    'currency': currency,
+  };
 
   static RoundTripFare? fromJson(Map<String, dynamic> json) {
     final depart = DateTime.tryParse('${json['depart']}');
@@ -126,17 +127,18 @@ class RyanairFares {
   /// Iniettabile: nei test restituisce un JSON salvato, in app fa la HTTP.
   final Future<String> Function(Uri uri) _get;
 
-  Uri endpoint(String origin, DateTime from, DateTime to, {String currency = 'EUR'}) => Uri.https(
-        'services-api.ryanair.com',
-        '/farfnd/v4/oneWayFares',
-        {
-          'departureAirportIataCode': origin,
-          'outboundDepartureDateFrom': _iso(from),
-          'outboundDepartureDateTo': _iso(to),
-          'currency': currency,
-          'market': 'it-IT',
-        },
-      );
+  Uri endpoint(
+    String origin,
+    DateTime from,
+    DateTime to, {
+    String currency = 'EUR',
+  }) => Uri.https('services-api.ryanair.com', '/farfnd/v4/oneWayFares', {
+    'departureAirportIataCode': origin,
+    'outboundDepartureDateFrom': _iso(from),
+    'outboundDepartureDateTo': _iso(to),
+    'currency': currency,
+    'market': 'it-IT',
+  });
 
   Uri roundTripEndpoint(
     String origin,
@@ -147,21 +149,24 @@ class RyanairFares {
     int nightsMin = 2,
     int nightsMax = 4,
     String currency = 'EUR',
-  }) =>
-      Uri.https('services-api.ryanair.com', '/farfnd/v4/roundTripFares', {
-        'departureAirportIataCode': origin,
-        'outboundDepartureDateFrom': _iso(outFrom),
-        'outboundDepartureDateTo': _iso(outTo),
-        'inboundDepartureDateFrom': _iso(inFrom),
-        'inboundDepartureDateTo': _iso(inTo),
-        'durationFrom': '$nightsMin',
-        'durationTo': '$nightsMax',
-        'currency': currency,
-        'market': 'it-IT',
-      });
+  }) => Uri.https('services-api.ryanair.com', '/farfnd/v4/roundTripFares', {
+    'departureAirportIataCode': origin,
+    'outboundDepartureDateFrom': _iso(outFrom),
+    'outboundDepartureDateTo': _iso(outTo),
+    'inboundDepartureDateFrom': _iso(inFrom),
+    'inboundDepartureDateTo': _iso(inTo),
+    'durationFrom': '$nightsMin',
+    'durationTo': '$nightsMax',
+    'currency': currency,
+    'market': 'it-IT',
+  });
 
-  Future<List<Fare>> oneWay(String origin, DateTime from, DateTime to,
-      {String currency = 'EUR'}) async {
+  Future<List<Fare>> oneWay(
+    String origin,
+    DateTime from,
+    DateTime to, {
+    String currency = 'EUR',
+  }) async {
     final body = await _get(endpoint(origin, from, to, currency: currency));
     return parse(body, currency: currency);
   }
@@ -176,13 +181,26 @@ class RyanairFares {
     int nightsMax = 4,
     String currency = 'EUR',
   }) async {
-    final body = await _get(roundTripEndpoint(origin, outFrom, outTo, inFrom, inTo,
-        nightsMin: nightsMin, nightsMax: nightsMax, currency: currency));
+    final body = await _get(
+      roundTripEndpoint(
+        origin,
+        outFrom,
+        outTo,
+        inFrom,
+        inTo,
+        nightsMin: nightsMin,
+        nightsMax: nightsMax,
+        currency: currency,
+      ),
+    );
     return parseRoundTrips(body, currency: currency);
   }
 
   /// Andata+ritorno da una risposta `roundTripFares`.
-  static List<RoundTripFare> parseRoundTrips(String body, {String currency = 'EUR'}) {
+  static List<RoundTripFare> parseRoundTrips(
+    String body, {
+    String currency = 'EUR',
+  }) {
     final data = jsonDecode(body);
     final trips = <RoundTripFare>[];
     if (data is! Map || data['fares'] is! List) return trips;
@@ -197,21 +215,30 @@ class RyanairFares {
       final backTo = inbound['arrivalAirport'];
       final outDate = outbound['departureDate'];
       final inDate = inbound['departureDate'];
-      if (start is! Map || landing is! Map || backFrom is! Map || backTo is! Map) continue;
+      if (start is! Map ||
+          landing is! Map ||
+          backFrom is! Map ||
+          backTo is! Map)
+        continue;
       if (outDate is! String || inDate is! String) continue;
       final summary = item['summary'];
       final price = summary is Map && summary['price'] is Map
           ? (summary['price'] as Map)['value']
-          : (outbound['price'] is Map ? (outbound['price'] as Map)['value'] : null);
+          : (outbound['price'] is Map
+                ? (outbound['price'] as Map)['value']
+                : null);
       if (price is! num || price <= 0) continue;
-      trips.add(RoundTripFare(
-        origin: '${start['iataCode']}',
-        destination: '${landing['iataCode']}',
-        depart: DateTime.parse(outDate),
-        ret: DateTime.parse(inDate),
-        price: price.toDouble(),
-        currency: '${summary is Map && summary['price'] is Map ? (summary['price'] as Map)['currencyCode'] ?? currency : currency}',
-      ));
+      trips.add(
+        RoundTripFare(
+          origin: '${start['iataCode']}',
+          destination: '${landing['iataCode']}',
+          depart: DateTime.parse(outDate),
+          ret: DateTime.parse(inDate),
+          price: price.toDouble(),
+          currency:
+              '${summary is Map && summary['price'] is Map ? (summary['price'] as Map)['currencyCode'] ?? currency : currency}',
+        ),
+      );
     }
     trips.sort((a, b) => a.price.compareTo(b.price));
     return trips;
@@ -230,17 +257,23 @@ class RyanairFares {
       final departure = outbound['departureDate'];
       final arrival = outbound['arrivalAirport'];
       final start = outbound['departureAirport'];
-      if (price is! Map || departure is! String || arrival is! Map || start is! Map) continue;
+      if (price is! Map ||
+          departure is! String ||
+          arrival is! Map ||
+          start is! Map)
+        continue;
       final value = price['value'];
       if (value is! num || value <= 0) continue;
-      fares.add(Fare(
-        carrier: 'FR',
-        origin: '${start['iataCode']}',
-        destination: '${arrival['iataCode']}',
-        departure: DateTime.parse(departure),
-        price: value.toDouble(),
-        currency: '${price['currencyCode'] ?? currency}',
-      ));
+      fares.add(
+        Fare(
+          carrier: 'FR',
+          origin: '${start['iataCode']}',
+          destination: '${arrival['iataCode']}',
+          departure: DateTime.parse(departure),
+          price: value.toDouble(),
+          currency: '${price['currencyCode'] ?? currency}',
+        ),
+      );
     }
     return fares;
   }

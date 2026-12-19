@@ -13,16 +13,21 @@ class AiConfig {
 
   bool get ready => key.isNotEmpty && model.isNotEmpty && baseUrl.isNotEmpty;
 
-  static const String defaultBaseUrl = 'https://opencode.ai/zen/go/v1/chat/completions';
+  static const String defaultBaseUrl =
+      'https://opencode.ai/zen/go/v1/chat/completions';
   static const String defaultModel = 'deepseek-v4.1-flash-fast';
 
-  Map<String, String> toJson() => {'key': key, 'model': model, 'baseUrl': baseUrl};
+  Map<String, String> toJson() => {
+    'key': key,
+    'model': model,
+    'baseUrl': baseUrl,
+  };
 
   factory AiConfig.fromJson(Map<String, dynamic> json) => AiConfig(
-        key: '${json['key'] ?? ''}',
-        model: '${json['model'] ?? ''}',
-        baseUrl: '${json['baseUrl'] ?? ''}',
-      );
+    key: '${json['key'] ?? ''}',
+    model: '${json['model'] ?? ''}',
+    baseUrl: '${json['baseUrl'] ?? ''}',
+  );
 }
 
 /// Manda la frase al modello e ne riceve gli stessi filtri che tira fuori
@@ -31,7 +36,12 @@ class AiConfig {
 class AiInterpreter {
   AiInterpreter({required this.post, required this.config});
 
-  final Future<String> Function(Uri url, String body, Map<String, String> headers) post;
+  final Future<String> Function(
+    Uri url,
+    String body,
+    Map<String, String> headers,
+  )
+  post;
   final AiConfig config;
 
   /// Identifica questa conversazione verso il fornitore (riusato per il
@@ -57,7 +67,8 @@ Never invent a city the traveller did not mention. If the sentence says "in Euro
     Set<String> countryCodes = europeanCountries,
   }) async {
     if (!config.ready || text.trim().isEmpty) return null;
-    final user = 'Available country codes: ${(countryCodes.toList()..sort()).join(",")}.\n'
+    final user =
+        'Available country codes: ${(countryCodes.toList()..sort()).join(",")}.\n'
         'Traveller wrote: """${text.trim()}"""';
     final body = jsonEncode({
       'model': config.model,
@@ -68,20 +79,17 @@ Never invent a city the traveller did not mention. If the sentence says "in Euro
         {'role': 'user', 'content': user},
       ],
     });
-    final reply = await post(
-      Uri.parse(config.baseUrl),
-      body,
-      {
-        'Authorization': 'Bearer ${config.key}',
-        'Content-Type': 'application/json',
-        // OpenCode Go vuole un client che si presenti e una sessione stabile:
-        // senza questi due header risponde 400 "MissingSessionID".
-        'User-Agent': 'tripscout-android/0.1',
-        'x-opencode-session': sessionId,
-      },
-    );
+    final reply = await post(Uri.parse(config.baseUrl), body, {
+      'Authorization': 'Bearer ${config.key}',
+      'Content-Type': 'application/json',
+      // OpenCode Go vuole un client che si presenti e una sessione stabile:
+      // senza questi due header risponde 400 "MissingSessionID".
+      'User-Agent': 'tripscout-android/0.1',
+      'x-opencode-session': sessionId,
+    });
     final decoded = jsonDecode(reply);
-    final content = (decoded['choices'] as List?)?.first?['message']?['content'] as String?;
+    final content =
+        (decoded['choices'] as List?)?.first?['message']?['content'] as String?;
     if (content == null) return null;
     final json = jsonDecode(_stripFence(content));
     if (json is! Map) return null;
@@ -106,7 +114,10 @@ Never invent a city the traveller did not mention. If the sentence says "in Euro
     final nightsMax = _intOrNull(json['nights_max']);
     final months = <int>[
       for (final m in (json['months'] as List? ?? const []))
-        if (_intOrNull(m) != null && _intOrNull(m)! >= 1 && _intOrNull(m)! <= 12) _intOrNull(m)!,
+        if (_intOrNull(m) != null &&
+            _intOrNull(m)! >= 1 &&
+            _intOrNull(m)! <= 12)
+          _intOrNull(m)!,
     ]..sort();
     final tags = [for (final t in (json['tags'] as List? ?? const [])) '$t'];
 
@@ -114,7 +125,9 @@ Never invent a city the traveller did not mention. If the sentence says "in Euro
       countries: countries,
       airports: airports,
       tags: tags,
-      maxTotal: (json['max_total_eur'] is num) ? (json['max_total_eur'] as num).toDouble() : null,
+      maxTotal: (json['max_total_eur'] is num)
+          ? (json['max_total_eur'] as num).toDouble()
+          : null,
       nightsMin: nightsMin,
       nightsMax: nightsMax ?? nightsMin,
       months: months,
@@ -139,8 +152,11 @@ Never invent a city the traveller did not mention. If the sentence says "in Euro
     return trimmed.substring(start + 1, end).trim();
   }
 
-  static Destination? _matchCity(String name, List<Destination> catalog,
-      {Set<String> countries = const {}}) {
+  static Destination? _matchCity(
+    String name,
+    List<Destination> catalog, {
+    Set<String> countries = const {},
+  }) {
     final wanted = _fold(name);
     if (wanted.isEmpty) return null;
     final pool = countries.isEmpty
@@ -158,7 +174,8 @@ Never invent a city the traveller did not mention. If the sentence says "in Euro
     if (wanted.length >= 5) {
       for (final destination in pool) {
         final city = _fold(destination.city);
-        if ((city.length - wanted.length).abs() <= 2 && _distance(city, wanted) <= 2) {
+        if ((city.length - wanted.length).abs() <= 2 &&
+            _distance(city, wanted) <= 2) {
           return destination;
         }
       }
@@ -187,7 +204,32 @@ Never invent a city the traveller did not mention. If the sentence says "in Euro
   }
 
   static String _fold(String text) {
-    const map = {'à': 'a', 'á': 'a', 'è': 'e', 'é': 'e', 'ì': 'i', 'í': 'i', 'ò': 'o', 'ó': 'o', 'ù': 'u', 'ú': 'u', 'ç': 'c', 'ñ': 'n', 'ü': 'u', 'ö': 'o', 'ä': 'a', 'å': 'a', 'ø': 'o', 'ł': 'l', 'ś': 's', 'ż': 'z', 'ź': 'z', 'ć': 'c', 'ń': 'n', 'ę': 'e'};
+    const map = {
+      'à': 'a',
+      'á': 'a',
+      'è': 'e',
+      'é': 'e',
+      'ì': 'i',
+      'í': 'i',
+      'ò': 'o',
+      'ó': 'o',
+      'ù': 'u',
+      'ú': 'u',
+      'ç': 'c',
+      'ñ': 'n',
+      'ü': 'u',
+      'ö': 'o',
+      'ä': 'a',
+      'å': 'a',
+      'ø': 'o',
+      'ł': 'l',
+      'ś': 's',
+      'ż': 'z',
+      'ź': 'z',
+      'ć': 'c',
+      'ń': 'n',
+      'ę': 'e',
+    };
     final buffer = StringBuffer();
     for (final char in text.toLowerCase().split('')) {
       buffer.write(map[char] ?? char);

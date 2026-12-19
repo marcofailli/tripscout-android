@@ -4,7 +4,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tripscout_app/core/engine.dart';
 import 'package:tripscout_app/core/notifier.dart';
 import 'package:tripscout_app/main.dart';
+import 'package:tripscout_app/ui/board_widgets.dart';
 import 'package:tripscout_app/ui/strings.dart';
+import 'package:tripscout_app/ui/theme.dart';
 
 TripOption fakeOption({bool twoOneWays = false, String staySource = 'google', String? carrierHint}) => TripOption(
       destination: const Destination(city: 'Barcelona', airports: ['BCN'], country: 'Spain', transfer: 4),
@@ -43,8 +45,12 @@ void main() {
 
     expect(find.text('Tripscout'), findsOneWidget);
     expect(find.text('Find the trip'), findsOneWidget);
-    expect(find.text('Leaving from'), findsOneWidget);
-    expect(find.text('1'), findsWidgets); // viaggiatori
+    expect(find.byKey(const Key('slot-home')), findsOneWidget);
+    expect(find.byKey(const Key('slot-where')), findsOneWidget);
+    expect(find.byKey(const Key('slot-dates')), findsOneWidget);
+    expect(find.byKey(const Key('slot-nights')), findsOneWidget);
+    expect(find.text('I feel rich'), findsOneWidget);
+    expect(find.byKey(const Key('find-button')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -55,26 +61,30 @@ void main() {
     await tester.pumpWidget(const TripscoutApp());
     await tester.pump(const Duration(seconds: 1));
 
-    await tester.scrollUntilVisible(find.text('Find the trip'), 150, scrollable: find.byType(Scrollable).first);
-    expect(find.text('Find the trip'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('find-button')),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.byKey(const Key('find-button')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('il budget è sostituito dallo switch "Mi sento ricco"', (tester) async {
+  testWidgets('lo switch "Mi sento ricco" cambia stato', (tester) async {
     await tester.binding.setSurfaceSize(const Size(412, 915));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(const TripscoutApp());
     await tester.pump(const Duration(seconds: 1));
 
     expect(find.widgetWithText(TextField, 'budget (optional)'), findsNothing);
-    await tester.scrollUntilVisible(find.text('I feel rich'), 150, scrollable: find.byType(Scrollable).first);
     expect(find.text('I feel rich'), findsOneWidget);
+    expect(find.text('Budget'), findsNothing);
 
-    final richSwitch = find.byType(Switch).first;
-    expect(tester.widget<Switch>(richSwitch).value, isFalse);
+    final richSwitch = find.byKey(const Key('rich-switch'));
+    expect(tester.widget<BoardSwitch>(richSwitch).value, isFalse);
     await tester.tap(richSwitch);
     await tester.pump();
-    expect(tester.widget<Switch>(richSwitch).value, isTrue);
+    expect(tester.widget<BoardSwitch>(richSwitch).value, isTrue);
     expect(tester.takeException(), isNull);
   });
 
@@ -85,17 +95,24 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
 
     final now = DateTime.now();
-    final from = DateTime(now.year, now.month, now.day).add(const Duration(days: 12));
-    final to = from.add(const Duration(days: 4));
+    final start = DateTime(now.year, now.month, now.day).add(const Duration(days: 12));
+    final end = start.add(const Duration(days: 4));
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    String short(DateTime d) => '${d.day} ${months[d.month - 1]}';
+    String range() {
+      if (start.month == end.month) return '${start.day}–${end.day} ${months[end.month - 1]}';
+      return '${start.day} ${months[start.month - 1]} – ${end.day} ${months[end.month - 1]}';
+    }
 
+    await tester.tap(find.byKey(const Key('slot-dates')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('date-from')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('OK'));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('slot-done')));
+    await tester.pumpAndSettle();
 
-    expect(find.textContaining('${short(from)} – ${short(to)}'), findsOneWidget);
+    expect(find.textContaining(range(), findRichText: true), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -106,14 +123,14 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
 
     expect(find.text('Find the trip'), findsOneWidget);
-    await tester.tap(find.byIcon(Icons.settings_outlined));
+    await tester.tap(find.byKey(const Key('open-settings')));
     await tester.pumpAndSettle();
     expect(find.text('Settings'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('lang-it')));
     await tester.pumpAndSettle();
     expect(find.text('Cerca il viaggio'), findsOneWidget);
-    expect(find.text('Da dove parti'), findsOneWidget);
+    expect(find.text('Lingua'), findsWidgets);
 
     await tester.tap(find.byKey(const Key('lang-en')));
     await tester.pumpAndSettle();
@@ -132,24 +149,28 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
 
     expect(find.text('Cerca il viaggio'), findsOneWidget);
-    expect(find.text('Da dove parti'), findsOneWidget);
+    expect(find.text('Da Prato'), findsNothing);
+    expect(find.textContaining('Da ', findRichText: true), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('toccando una carta si apre il dettaglio con i pulsanti di acquisto', (tester) async {
+  testWidgets('toccando la lastra si apre il dettaglio con i pulsanti di acquisto', (tester) async {
     await tester.binding.setSurfaceSize(const Size(412, 915));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(TripscoutApp(initialOptions: [
-      fakeOption(twoOneWays: true, staySource: 'booking', carrierHint: 'checked on Ryanair'),
-    ]));
+    await tester.pumpWidget(TripscoutApp(
+      initialOptions: [
+        fakeOption(twoOneWays: true, staySource: 'booking', carrierHint: 'checked on Ryanair'),
+      ],
+      notifier: const NoopNotifier(),
+    ));
     await tester.pump(const Duration(seconds: 1));
 
-    await tester.scrollUntilVisible(find.text('Barcelona'), 200, scrollable: find.byType(Scrollable).first);
-    await tester.pumpAndSettle();
-    expect(find.text('185 €'), findsOneWidget);
-    expect(find.text('Book the flight'), findsNothing); // il dettaglio non è ancora aperto
+    expect(find.text('Barcelona'), findsOneWidget);
+    expect(find.text('The cheapest choice'), findsOneWidget);
+    expect(find.textContaining('185', findRichText: true), findsWidgets);
+    expect(find.byKey(const Key('book-flight')), findsNothing);
 
-    await tester.tap(find.text('Barcelona'));
+    await tester.tap(find.byKey(const Key('hero')));
     await tester.pumpAndSettle();
 
     expect(find.text('Trip details'), findsOneWidget);
@@ -158,8 +179,8 @@ void main() {
     expect(find.text('Google Hotels'), findsNothing);
     expect(find.text('Home – airport'), findsWidgets);
     expect(find.text('Airport – town'), findsWidgets);
-    expect(find.text('two one-way tickets'), findsOneWidget);
-    expect(find.text('Stay price from booking'), findsOneWidget);
+    expect(find.textContaining('Two separate tickets', findRichText: true), findsOneWidget);
+    expect(find.textContaining('Stay price from Booking · checked at', findRichText: false), findsOneWidget);
     expect(find.text('checked on Ryanair'), findsOneWidget);
     // Orari: andata senza arrivo noto, ritorno completo.
     expect(find.text('Times'), findsOneWidget);
@@ -170,7 +191,7 @@ void main() {
     expect(find.textContaining('Arrival: 21:45'), findsOneWidget);
     expect(find.textContaining('2h 5min'), findsOneWidget);
     expect(find.textContaining('direct'), findsOneWidget);
-    // Trasferimenti: stime dai km (15 km -> 30min; 8 € -> ~40min).
+    // Trasferimenti: stime dai km (15 km -> 30min).
     expect(find.textContaining('about 30min travel (estimate)'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -184,15 +205,10 @@ void main() {
     ));
     await tester.pump(const Duration(seconds: 1));
 
-    await tester.scrollUntilVisible(find.text('Barcelona'), 200, scrollable: find.byType(Scrollable).first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Barcelona'));
+    await tester.tap(find.byKey(const Key('hero')));
     await tester.pumpAndSettle();
 
-    final homeAirport = find.widgetWithText(OutlinedButton, 'Home – airport');
-    await tester.ensureVisible(homeAirport);
-    await tester.pumpAndSettle();
-    await tester.tap(homeAirport);
+    await tester.tap(find.byKey(const Key('transfer-home')));
     await tester.pumpAndSettle();
 
     expect(find.text('Where to buy the ticket'), findsOneWidget);
@@ -208,18 +224,28 @@ void main() {
   testWidgets('il dettaglio non trabocca su un telefono stretto (360 px)', (tester) async {
     await tester.binding.setSurfaceSize(const Size(360, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(TripscoutApp(initialOptions: [
-      fakeOption(twoOneWays: true, staySource: 'airbnb'),
-    ]));
+    await tester.pumpWidget(TripscoutApp(
+      initialOptions: [fakeOption(twoOneWays: true, staySource: 'airbnb')],
+      notifier: const NoopNotifier(),
+    ));
     await tester.pump(const Duration(seconds: 1));
 
-    await tester.scrollUntilVisible(find.text('Barcelona'), 200, scrollable: find.byType(Scrollable).first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Barcelona'));
+    await tester.tap(find.byKey(const Key('hero')));
     await tester.pumpAndSettle();
 
     expect(find.text('Trip details'), findsOneWidget);
     expect(find.text('Book the flight'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  test('i due temi usano i ruoli del design', () {
+    final light = buildAppTheme(Brightness.light);
+    final dark = buildAppTheme(Brightness.dark);
+    expect(light.extension<AppColors>()!.price, const Color(0xFF8A5300));
+    expect(dark.extension<AppColors>()!.price, const Color(0xFFF2B65A));
+    expect(light.scaffoldBackgroundColor, const Color(0xFFF3F7F6));
+    expect(dark.scaffoldBackgroundColor, const Color(0xFF0B1B2B));
+    expect(light.colorScheme.primary, const Color(0xFF0A7A6E));
+    expect(dark.colorScheme.primary, const Color(0xFF2FB8A6));
   });
 }

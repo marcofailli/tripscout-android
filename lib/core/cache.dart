@@ -51,7 +51,10 @@ class DiskCache {
       await file.parent.create(recursive: true);
       final payload = {
         for (final entry in _entries.entries)
-          entry.key: {'at': entry.value.$1.toIso8601String(), 'data': entry.value.$2},
+          entry.key: {
+            'at': entry.value.$1.toIso8601String(),
+            'data': entry.value.$2,
+          },
       };
       await file.writeAsString(jsonEncode(payload));
     } catch (_) {

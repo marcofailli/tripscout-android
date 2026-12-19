@@ -27,19 +27,19 @@ class Geocoder {
   final Map<String, (DateTime, Place)> _cache = {};
   DateTime _last = DateTime.fromMillisecondsSinceEpoch(0);
 
-  static Uri endpoint(String query) => Uri.https('nominatim.openstreetmap.org', '/search', {
-        'q': query,
-        'format': 'jsonv2',
-        'limit': '1',
-        'accept-language': 'en',
-      });
+  static Uri endpoint(String query) => Uri.https(
+    'nominatim.openstreetmap.org',
+    '/search',
+    {'q': query, 'format': 'jsonv2', 'limit': '1', 'accept-language': 'en'},
+  );
 
   Future<Place?> find(String place) async {
     final cleaned = place.trim().replaceAll(RegExp(r'\s+'), ' ');
     if (cleaned.isEmpty) return null;
     final key = cleaned.toLowerCase();
     final cached = _cache[key];
-    if (cached != null && DateTime.now().difference(cached.$1) < const Duration(days: 30)) {
+    if (cached != null &&
+        DateTime.now().difference(cached.$1) < const Duration(days: 30)) {
       return cached.$2;
     }
     final wait = minInterval - DateTime.now().difference(_last);

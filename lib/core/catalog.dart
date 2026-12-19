@@ -7,10 +7,21 @@ import 'geo.dart';
 /// Aeroporti il cui campo "citta'" e' il paesino dell'aeroporto, non la
 /// citta' che uno cerca: chi scrive "Parigi" vuole BVA, non "Beauvais".
 const Map<String, String> _cityAliases = {
-  'BVA': 'Paris', 'NYO': 'Stockholm', 'TRF': 'Oslo', 'HHN': 'Frankfurt',
-  'CRL': 'Brussels', 'NRN': 'Düsseldorf', 'TSF': 'Venice', 'BGY': 'Milan',
-  'PIK': 'Glasgow', 'FKB': 'Karlsruhe', 'FMM': 'Memmingen',
-  'LJU': 'Ljubljana', 'TRS': 'Trieste', 'BLQ': 'Bologna', 'PSA': 'Pisa',
+  'BVA': 'Paris',
+  'NYO': 'Stockholm',
+  'TRF': 'Oslo',
+  'HHN': 'Frankfurt',
+  'CRL': 'Brussels',
+  'NRN': 'Düsseldorf',
+  'TSF': 'Venice',
+  'BGY': 'Milan',
+  'PIK': 'Glasgow',
+  'FKB': 'Karlsruhe',
+  'FMM': 'Memmingen',
+  'LJU': 'Ljubljana',
+  'TRS': 'Trieste',
+  'BLQ': 'Bologna',
+  'PSA': 'Pisa',
 };
 
 /// "Treviso (TV)", "London, Essex", "Sandefjord(Torp)" -> "Treviso",
@@ -54,7 +65,8 @@ class DestinationCatalog {
     final grouped = <String, List<Airport>>{};
     final cityOf = <String, String>{};
     for (final airport in table.airports) {
-      if (countries.isNotEmpty && !countries.contains(airport.country)) continue;
+      if (countries.isNotEmpty && !countries.contains(airport.country))
+        continue;
       if (airports.isNotEmpty && !airports.contains(airport.iata)) continue;
       final city = _cityAliases[airport.iata] ?? cleanCityName(airport.city);
       if (city.isEmpty) continue;
@@ -70,14 +82,16 @@ class DestinationCatalog {
       // quello con il valore piu' basso tra quelli noti).
       final known = [
         for (final code in codes)
-          if (transfers.containsKey(code)) transfers[code]!
+          if (transfers.containsKey(code)) transfers[code]!,
       ]..sort();
-      out.add(Destination(
-        city: cityOf[first.iata] ?? cleanCityName(first.city),
-        airports: codes,
-        country: first.country,
-        transfer: known.isEmpty ? defaultTransfer : known.first,
-      ));
+      out.add(
+        Destination(
+          city: cityOf[first.iata] ?? cleanCityName(first.city),
+          airports: codes,
+          country: first.country,
+          transfer: known.isEmpty ? defaultTransfer : known.first,
+        ),
+      );
     }
     out.sort((a, b) => a.city.compareTo(b.city));
     return out;

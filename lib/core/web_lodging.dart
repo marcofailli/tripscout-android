@@ -52,8 +52,14 @@ class WebLodging {
 })()
 ''';
 
-  Future<List<Stay>> booking(String city, DateTime checkIn, DateTime checkOut, {int adults = 1}) async {
-    final url = 'https://www.booking.com/searchresults.it.html'
+  Future<List<Stay>> booking(
+    String city,
+    DateTime checkIn,
+    DateTime checkOut, {
+    int adults = 1,
+  }) async {
+    final url =
+        'https://www.booking.com/searchresults.it.html'
         '?ss=${Uri.encodeQueryComponent(city)}'
         '&checkin=${isoDate(checkIn)}&checkout=${isoDate(checkOut)}'
         '&group_adults=$adults&no_rooms=1&selected_currency=EUR';
@@ -61,8 +67,14 @@ class WebLodging {
     return parseBooking(raw);
   }
 
-  Future<List<Stay>> airbnb(String city, DateTime checkIn, DateTime checkOut, {int adults = 1}) async {
-    final url = 'https://www.airbnb.it/s/${Uri.encodeQueryComponent(city)}/homes'
+  Future<List<Stay>> airbnb(
+    String city,
+    DateTime checkIn,
+    DateTime checkOut, {
+    int adults = 1,
+  }) async {
+    final url =
+        'https://www.airbnb.it/s/${Uri.encodeQueryComponent(city)}/homes'
         '?checkin=${isoDate(checkIn)}&checkout=${isoDate(checkOut)}'
         '&adults=$adults&currency=EUR';
     final raw = await scraper.scrape(url, airbnbJs);
@@ -71,8 +83,13 @@ class WebLodging {
 
   /// Tutte e due, una dopo l'altra (la WebView e' una sola). Si tiene la
   /// parte che funziona: se Booking e' sordo, Airbnb parla lo stesso.
-  Future<List<Stay>> stays(String city, DateTime checkIn, DateTime checkOut,
-      {int adults = 1, void Function(String)? onProgress}) async {
+  Future<List<Stay>> stays(
+    String city,
+    DateTime checkIn,
+    DateTime checkOut, {
+    int adults = 1,
+    void Function(String)? onProgress,
+  }) async {
     final out = <Stay>[];
     try {
       onProgress?.call('Booking · $city');
@@ -115,31 +132,45 @@ List<Stay> parseBooking(String raw) {
     if (name.isEmpty || price == null) continue;
     final hasTaxField = row.containsKey('taxes');
     final taxText = hasTaxField ? '${row['taxes'] ?? ''}'.trim() : '';
-    final (total, taxesIncluded) = _bookingTotal(price, taxText, hasTaxField: hasTaxField);
-    out.add(Stay(
-      name: name,
-      totalPrice: total,
-      priceText: total == price ? priceText : '$total €',
-      kind: _kindFromName(name, bookingsFallback: 'other'),
-      source: 'booking',
-      taxesIncluded: taxesIncluded,
-    ));
+    final (total, taxesIncluded) = _bookingTotal(
+      price,
+      taxText,
+      hasTaxField: hasTaxField,
+    );
+    out.add(
+      Stay(
+        name: name,
+        totalPrice: total,
+        priceText: total == price ? priceText : '$total €',
+        kind: _kindFromName(name, bookingsFallback: 'other'),
+        source: 'booking',
+        taxesIncluded: taxesIncluded,
+      ),
+    );
   }
   return out;
 }
 
 /// Somma le tasse quando Booking le da' a parte; se dice solo "include tasse e
 /// costi" il prezzo basta; se non e' chiaro il totale non e' affidabile.
-(int, bool) _bookingTotal(int price, String taxText, {required bool hasTaxField}) {
+(int, bool) _bookingTotal(
+  int price,
+  String taxText, {
+  required bool hasTaxField,
+}) {
   // Le risposte vecchie (o i test) senza il campo tasse erano gia' totali.
   if (!hasTaxField) return (price, true);
   final text = taxText.toLowerCase().replaceAll(RegExp(r'\s+'), ' ').trim();
   if (text.isEmpty) return (price, false);
   final amount = _firstEuro(taxText);
-  final excluded = RegExp(r'non\s+includ|non\s+inclus|not\s+includ|exclud|esclus').hasMatch(text);
+  final excluded = RegExp(
+    r'non\s+includ|non\s+inclus|not\s+includ|exclud|esclus',
+  ).hasMatch(text);
   final included = RegExp(r'includ|inclus').hasMatch(text);
   if (excluded) {
-    return amount != null && amount > 0 ? (price + amount, true) : (price, false);
+    return amount != null && amount > 0
+        ? (price + amount, true)
+        : (price, false);
   }
   if (included) return (price, true);
   if (amount != null && amount > 0) return (price + amount, true);
@@ -168,15 +199,19 @@ List<Stay> parseAirbnb(String raw) {
       r'before taxes|prima delle tasse|tasse escluse|escl\.?\s*tasse|not included|non incluse',
       caseSensitive: false,
     ).hasMatch(priceText);
-    out.add(Stay(
-      name: name,
-      totalPrice: price,
-      priceText: priceText,
-      kind: lower.contains('stanza') || lower.contains('room') ? 'other' : 'apartment',
-      source: 'airbnb',
-      link: '${row['href'] ?? ''}',
-      taxesIncluded: !beforeTaxes,
-    ));
+    out.add(
+      Stay(
+        name: name,
+        totalPrice: price,
+        priceText: priceText,
+        kind: lower.contains('stanza') || lower.contains('room')
+            ? 'other'
+            : 'apartment',
+        source: 'airbnb',
+        link: '${row['href'] ?? ''}',
+        taxesIncluded: !beforeTaxes,
+      ),
+    );
   }
   return out;
 }
@@ -190,14 +225,18 @@ int? _inTotaleEuro(String text) {
     caseSensitive: false,
   ).firstMatch(text);
   if (match == null) return null;
-  final value = int.tryParse(match.group(1)!.replaceAll('.', '').replaceAll(',', ''));
+  final value = int.tryParse(
+    match.group(1)!.replaceAll('.', '').replaceAll(',', ''),
+  );
   if (value != null && value > 0 && value <= 20000) return value;
   return null;
 }
 
 int? _firstEuro(String text) {
-  final match = RegExp(r'(\d[\d.,]*)\s*(?:€|euro)|(?:€|euro)\s*(\d[\d.,]*)', caseSensitive: false)
-      .firstMatch(text);
+  final match = RegExp(
+    r'(\d[\d.,]*)\s*(?:€|euro)|(?:€|euro)\s*(\d[\d.,]*)',
+    caseSensitive: false,
+  ).firstMatch(text);
   if (match == null) return null;
   final digits = (match.group(1) ?? match.group(2) ?? '')
       .replaceAll('.', '')
@@ -211,10 +250,14 @@ int? _firstEuro(String text) {
 String _kindFromName(String name, {required String bookingsFallback}) {
   final lower = name.toLowerCase();
   if (lower.contains('hostel')) return 'hostel';
-  if (lower.contains('apart') || lower.contains('studio') || lower.contains('flat') ||
-      lower.contains('residenz') || lower.contains('rental')) {
+  if (lower.contains('apart') ||
+      lower.contains('studio') ||
+      lower.contains('flat') ||
+      lower.contains('residenz') ||
+      lower.contains('rental')) {
     return 'apartment';
   }
-  if (lower.contains('hotel') || lower.contains('b&b') || lower.contains('inn')) return 'hotel';
+  if (lower.contains('hotel') || lower.contains('b&b') || lower.contains('inn'))
+    return 'hotel';
   return bookingsFallback;
 }
