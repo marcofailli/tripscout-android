@@ -429,7 +429,7 @@ class Engine {
     for (final code in originCodes) {
       try {
         final cacheKey =
-            'rt:$code:${isoDate(query.windowStart)}:${isoDate(query.windowEnd)}:'
+            'rt2:$code:${isoDate(query.windowStart)}:${isoDate(query.windowEnd)}:'
             '${query.nightsMin}:${query.nightsMax}:${slices.length}';
         final cached = fareCache.get(cacheKey);
         if (cached != null) {
