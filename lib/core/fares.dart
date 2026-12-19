@@ -61,6 +61,8 @@ class RoundTripFare {
     required this.destination,
     required this.depart,
     required this.ret,
+    this.arrive,
+    this.retArrive,
     required this.price,
     required this.currency,
   });
@@ -69,6 +71,10 @@ class RoundTripFare {
   final String destination;
   final DateTime depart;
   final DateTime ret;
+
+  /// Orari di arrivo, quando la compagnia li manda (Ryanair manda arrivalDate).
+  final DateTime? arrive;
+  final DateTime? retArrive;
   final double price;
   final String currency;
 
@@ -79,6 +85,10 @@ class RoundTripFare {
 
   /// Orario di partenza del volo di ritorno, se noto.
   String? get retTime => _clock(ret);
+
+  /// Orario di arrivo all'andata e al ritorno, se noti.
+  String? get arriveTime => arrive == null ? null : _clock(arrive!);
+  String? get retArriveTime => retArrive == null ? null : _clock(retArrive!);
 
   static String? _clock(DateTime day) {
     if (day.hour == 0 && day.minute == 0) return null;
@@ -92,6 +102,8 @@ class RoundTripFare {
     'destination': destination,
     'depart': _stamp(depart),
     'ret': _stamp(ret),
+    'arrive': arrive == null ? null : _stamp(arrive!),
+    'retArrive': retArrive == null ? null : _stamp(retArrive!),
     'price': price,
     'currency': currency,
   };
@@ -106,6 +118,10 @@ class RoundTripFare {
       destination: '${json['destination']}',
       depart: depart,
       ret: ret,
+      arrive: json['arrive'] == null ? null : DateTime.tryParse('${json['arrive']}'),
+      retArrive: json['retArrive'] == null
+          ? null
+          : DateTime.tryParse('${json['retArrive']}'),
       price: price.toDouble(),
       currency: '${json['currency'] ?? 'EUR'}',
     );
@@ -215,6 +231,8 @@ class RyanairFares {
       final backTo = inbound['arrivalAirport'];
       final outDate = outbound['departureDate'];
       final inDate = inbound['departureDate'];
+      final outArrive = outbound['arrivalDate'];
+      final inArrive = inbound['arrivalDate'];
       if (start is! Map ||
           landing is! Map ||
           backFrom is! Map ||
@@ -234,6 +252,8 @@ class RyanairFares {
           destination: '${landing['iataCode']}',
           depart: DateTime.parse(outDate),
           ret: DateTime.parse(inDate),
+          arrive: outArrive is String ? DateTime.tryParse(outArrive) : null,
+          retArrive: inArrive is String ? DateTime.tryParse(inArrive) : null,
           price: price.toDouble(),
           currency:
               '${summary is Map && summary['price'] is Map ? (summary['price'] as Map)['currencyCode'] ?? currency : currency}',

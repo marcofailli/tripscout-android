@@ -1111,9 +1111,20 @@ class Engine {
 
 class _Candidate {
   _Candidate(this.destination, this.trip) {
-    if (trip.departTime != null || trip.retTime != null) {
-      outbound = FlightTimes(departTime: trip.departTime);
-      inbound = FlightTimes(departTime: trip.retTime);
+    if (trip.departTime != null ||
+        trip.retTime != null ||
+        trip.arriveTime != null ||
+        trip.retArriveTime != null) {
+      outbound = FlightTimes(
+        departTime: trip.departTime,
+        arriveTime: trip.arriveTime,
+        durationMinutes: _spanMinutes(trip.depart, trip.arrive),
+      );
+      inbound = FlightTimes(
+        departTime: trip.retTime,
+        arriveTime: trip.retArriveTime,
+        durationMinutes: _spanMinutes(trip.ret, trip.retArrive),
+      );
     }
   }
 
@@ -1138,4 +1149,11 @@ class _Candidate {
   DateTime get depart => trip.depart;
   DateTime get ret => trip.ret;
   int get nights => daysBetween(depart, ret);
+}
+
+/// Minuti di volo tra partenza e arrivo, se entrambi noti e nella stessa giornata.
+int? _spanMinutes(DateTime depart, DateTime? arrive) {
+  if (arrive == null) return null;
+  final minutes = arrive.difference(depart).inMinutes;
+  return minutes > 0 && minutes < 24 * 60 ? minutes : null;
 }

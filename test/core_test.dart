@@ -231,4 +231,22 @@ void main() {
       expect(trips.first.flightTotal, 40.0);
     });
   });
+
+  group('orari di arrivo', () {
+    test('arrivalDate di Ryanair diventa orario di arrivo (e sopravvive alla cache)', () {
+      const body =
+          '{"fares":[{"outbound":{"departureAirport":{"iataCode":"PSA"},"arrivalAirport":{"iataCode":"CAG"},"departureDate":"2026-12-31T08:00:00","arrivalDate":"2026-12-31T09:25:00"},"inbound":{"departureAirport":{"iataCode":"CAG"},"arrivalAirport":{"iataCode":"PSA"},"departureDate":"2027-01-04T07:35:00","arrivalDate":"2027-01-04T09:05:00"},"summary":{"price":{"value":126.9,"currencyCode":"EUR"}}}]}';
+      final trips = RyanairFares.parseRoundTrips(body);
+      expect(trips, hasLength(1));
+      expect(trips.first.departTime, '08:00');
+      expect(trips.first.arriveTime, '09:25');
+      expect(trips.first.retTime, '07:35');
+      expect(trips.first.retArriveTime, '09:05');
+      final copy = RoundTripFare.fromJson(
+        jsonDecode(jsonEncode(trips.first.toJson())) as Map<String, dynamic>,
+      );
+      expect(copy!.arriveTime, '09:25');
+      expect(copy.retArriveTime, '09:05');
+    });
+  });
 }
