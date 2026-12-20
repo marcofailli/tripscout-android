@@ -143,7 +143,11 @@ class SearchPage extends StatefulWidget {
 
 class _SearchPageState extends State<SearchPage> with WidgetsBindingObserver {
   final _home = TextEditingController(text: 'Prato');
-  late final _where = TextEditingController(text: tr('where_default'));
+  final _whereFree = TextEditingController();
+  final _whereFocus = FocusNode();
+  String _whereMode = 'europe';
+  String? _homeError;
+  String? _whereError;
   RangeValues _nights = const RangeValues(4, 4);
   late DateTime _from;
   late DateTime _to;
@@ -223,7 +227,8 @@ class _SearchPageState extends State<SearchPage> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _home.dispose();
-    _where.dispose();
+    _whereFree.dispose();
+    _whereFocus.dispose();
     super.dispose();
   }
 
@@ -284,10 +289,10 @@ class _SearchPageState extends State<SearchPage> with WidgetsBindingObserver {
   }
 
   void _applyLanguage(String choice, {bool persist = true}) {
-    final oldDefault = tr('where_default');
     setLanguage(choice);
     _langChoice = choice;
-    if (_where.text == oldDefault) _where.text = tr('where_default');
+    _homeError = null;
+    _whereError = null;
     if (persist) unawaited(_saveLanguage(choice));
     widget.onLanguageChanged?.call();
     if (mounted) setState(() {});
@@ -369,7 +374,11 @@ class _SearchPageState extends State<SearchPage> with WidgetsBindingObserver {
     }
     final label = _home.text.trim();
     if (label.isEmpty) {
-      await _openHomeSlot(error: tr('need_town'));
+      setState(() => _homeError = tr('need_town'));
+      return;
+    }
+    if (_whereMode == 'free' && _whereFree.text.trim().isEmpty) {
+      setState(() => _whereError = tr('need_where'));
       return;
     }
     final epoch = ++_searchEpoch;
@@ -407,14 +416,14 @@ class _SearchPageState extends State<SearchPage> with WidgetsBindingObserver {
         web: _webLodging,
         network: _network,
       );
-      var intent = parseIntent(_where.text);
+      var intent = parseIntent(_whereQueryText);
       if (_ai.ready && _aiEnabled) {
         if (current()) setState(() => _stage = 'asking');
         try {
           final ai = AiInterpreter(post: _post, config: _ai);
           final all = _catalog!.where();
-          final understood = await ai.interpret(_where.text, catalog: all);
-          intent = mergeIntent(intent, understood, _where.text);
+          final understood = await ai.interpret(_whereQueryText, catalog: all);
+          intent = mergeIntent(intent, understood, _whereQueryText);
         } catch (_) {
           // il modello e' un lusso, non un requisito: si va avanti col locale
         }
@@ -431,7 +440,7 @@ class _SearchPageState extends State<SearchPage> with WidgetsBindingObserver {
         setState(() {
           _phase = _Phase.error;
           _errorTitle = tr('error_place_title');
-          _errorBody = tr('unknown_place', [_where.text.trim()]);
+          _errorBody = tr('unknown_place', [_whereLabel]);
         });
         unawaited(_notifyFinished(const []));
         return;
@@ -465,7 +474,7 @@ class _SearchPageState extends State<SearchPage> with WidgetsBindingObserver {
           windowEnd: _to,
           nightsMin: _nights.start.round(),
           nightsMax: _nights.end.round(),
-          lodging: _lodging,
+          lodging: Set<String>.of(_lodging),
           adults: _adults,
           budgetTotal: effectiveBudget,
           comfort: _rich,
@@ -805,142 +814,6 @@ class _SearchPageState extends State<SearchPage> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _openHomeSlot({String? error}) async {
-    final controller = TextEditingController(text: _home.text);
-    String? localError = error;
-    final colors = AppColors.of(context);
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      backgroundColor: colors.surfaceOverlay,
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (context, setSheet) {
-          void done() {
-            final text = controller.text.trim();
-            if (text.isEmpty) {
-              setSheet(() => localError = tr('need_town'));
-              return;
-            }
-            setState(() => _home.text = text);
-            Navigator.of(sheetContext).pop();
-          }
-
-          return _sheetShell(
-            sheetContext,
-            title: tr('leaving_from'),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  key: const Key('home-field'),
-                  controller: controller,
-                  autofocus: true,
-                  textInputAction: TextInputAction.done,
-                  onSubmitted: (_) => done(),
-                  decoration: InputDecoration(
-                    hintText: tr('leaving_from'),
-                    errorText: localError,
-                  ),
-                ),
-                const SizedBox(height: s16),
-                BoardButton(
-                  key: const Key('slot-done'),
-                  label: tr('done'),
-                  onPressed: done,
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-    controller.dispose();
-  }
-
-  Future<void> _openWhereSlot() async {
-    final controller = TextEditingController(text: _where.text);
-    String? localError;
-    final colors = AppColors.of(context);
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      backgroundColor: colors.surfaceOverlay,
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (context, setSheet) {
-          void done() {
-            final text = controller.text.trim();
-            if (text.isEmpty) {
-              setSheet(() => localError = tr('need_where'));
-              return;
-            }
-            setState(() {
-              _where.text = text;
-              _dropBudget = false;
-              _skipIntentWindow = false;
-            });
-            Navigator.of(sheetContext).pop();
-          }
-
-          Widget example(String text, {bool last = false}) => SuggestRow(
-            title: text,
-            onTap: () {
-              controller.text = text;
-              setSheet(() => localError = null);
-            },
-            showBottomBorder: last,
-          );
-
-          return _sheetShell(
-            sheetContext,
-            title: tr('slot_where_title'),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  key: const Key('where-field'),
-                  controller: controller,
-                  autofocus: true,
-                  minLines: 1,
-                  maxLines: 3,
-                  textInputAction: TextInputAction.done,
-                  onSubmitted: (_) => done(),
-                  decoration: InputDecoration(
-                    hintText: tr('where_default'),
-                    errorText: localError,
-                  ),
-                ),
-                const SizedBox(height: s8),
-                Text(
-                  tr('slot_where_hint'),
-                  style: TextStyle(
-                    fontFamily: 'Inter',
-                    fontSize: 12.5,
-                    color: AppColors.of(context).onSurfaceFaint,
-                  ),
-                ),
-                const SizedBox(height: s8),
-                example(tr('example_sea')),
-                example(tr('example_barcelona')),
-                example(tr('preset_europe'), last: true),
-                const SizedBox(height: s16),
-                BoardButton(
-                  key: const Key('slot-done'),
-                  label: tr('done'),
-                  onPressed: done,
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-    controller.dispose();
-  }
-
   Future<DateTime?> _pickDate(BuildContext context, DateTime initial) {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
@@ -957,314 +830,41 @@ class _SearchPageState extends State<SearchPage> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _openWhenSlot() async {
+  Future<void> _pickFrom() async {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
-    var draftFrom = _from.isBefore(today) ? today : _from;
-    var draftTo = _to.isBefore(draftFrom)
-        ? draftFrom.add(const Duration(days: 4))
-        : _to;
-    final colors = AppColors.of(context);
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      backgroundColor: colors.surfaceOverlay,
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (context, setSheet) {
-          Widget dateField({
-            required String label,
-            required DateTime date,
-            required Key key,
-            required VoidCallback onTap,
-          }) {
-            final c = AppColors.of(context);
-            return Semantics(
-              button: true,
-              label: '$label: ${dayMonth(date)}',
-              child: InkWell(
-                key: key,
-                onTap: onTap,
-                borderRadius: BorderRadius.circular(rM),
-                child: Container(
-                  constraints: const BoxConstraints(minHeight: 52),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
-                  ),
-                  decoration: BoxDecoration(
-                    color: c.surfaceRaised,
-                    borderRadius: BorderRadius.circular(rM),
-                    border: Border.all(color: c.outline),
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              label,
-                              style: TextStyle(
-                                fontFamily: 'Inter',
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                                color: c.onSurfaceMuted,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              dayMonth(date),
-                              style: TextStyle(
-                                fontFamily: 'Inter',
-                                fontSize: 15,
-                                fontWeight: FontWeight.w600,
-                                color: c.onSurface,
-                                fontFeatures: tabular,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Icon(
-                        Icons.calendar_today_rounded,
-                        size: 18,
-                        color: c.onSurfaceMuted,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          }
-
-          Future<void> pickFrom() async {
-            final picked = await _pickDate(context, draftFrom);
-            if (picked == null) return;
-            setSheet(() {
-              draftFrom = picked;
-              draftTo = picked.add(const Duration(days: 4));
-            });
-          }
-
-          Future<void> pickTo() async {
-            final picked = await _pickDate(context, draftTo);
-            if (picked == null) return;
-            setSheet(() {
-              draftTo = picked;
-              if (picked.isBefore(draftFrom)) {
-                var start = picked.subtract(const Duration(days: 4));
-                if (start.isBefore(today)) start = today;
-                draftFrom = start;
-              }
-            });
-          }
-
-          void done() {
-            setState(() {
-              _from = draftFrom;
-              _to = draftTo.isBefore(draftFrom)
-                  ? draftFrom.add(const Duration(days: 4))
-                  : draftTo;
-              _skipIntentWindow = true;
-            });
-            Navigator.of(sheetContext).pop();
-          }
-
-          return _sheetShell(
-            sheetContext,
-            title: tr('when'),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                dateField(
-                  label: tr('when_start'),
-                  date: draftFrom,
-                  key: const Key('date-from'),
-                  onTap: pickFrom,
-                ),
-                const SizedBox(height: s12),
-                dateField(
-                  label: tr('when_return'),
-                  date: draftTo,
-                  key: const Key('date-to'),
-                  onTap: pickTo,
-                ),
-                const SizedBox(height: s12),
-                Text(
-                  tr('slot_when_note'),
-                  style: TextStyle(
-                    fontFamily: 'Inter',
-                    fontSize: 12.5,
-                    height: 1.45,
-                    color: colors.onSurfaceFaint,
-                  ),
-                ),
-                const SizedBox(height: s16),
-                BoardButton(
-                  key: const Key('slot-done'),
-                  label: tr('done'),
-                  onPressed: done,
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
+    final initial = _from.isBefore(today) ? today : _from;
+    final picked = await _pickDate(context, initial);
+    if (picked == null || !mounted) return;
+    setState(() {
+      _from = picked;
+      _to = picked.add(const Duration(days: 4));
+      _skipIntentWindow = true;
+    });
   }
 
-  Future<void> _openNightsSlot() async {
-    var draft = _nights;
-    final colors = AppColors.of(context);
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      backgroundColor: colors.surfaceOverlay,
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (context, setSheet) {
-          final c = AppColors.of(context);
-          final min = draft.start.round();
-          final max = draft.end.round();
-          final label = min == max
-              ? nightsText(min)
-              : tr('nights_word', ['$min–$max']);
-          void done() {
-            setState(() => _nights = draft);
-            Navigator.of(sheetContext).pop();
-          }
-
-          return _sheetShell(
-            sheetContext,
-            title: tr('nights_sheet_title'),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  label,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontFamily: 'Inter',
-                    fontSize: 20,
-                    fontWeight: FontWeight.w600,
-                    color: c.onSurface,
-                    fontFeatures: tabular,
-                  ),
-                ),
-                RangeSlider(
-                  key: const Key('nights-slider'),
-                  values: draft,
-                  min: 1,
-                  max: 7,
-                  divisions: 6,
-                  activeColor: c.primary,
-                  inactiveColor: c.outlineVariant,
-                  labels: RangeLabels(
-                    '${draft.start.round()}',
-                    '${draft.end.round()}',
-                  ),
-                  onChanged: (values) => setSheet(() => draft = values),
-                ),
-                const SizedBox(height: s8),
-                BoardButton(
-                  key: const Key('slot-done'),
-                  label: tr('done'),
-                  onPressed: done,
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  Future<void> _openPeopleSlot() async {
-    var draft = _adults;
-    final colors = AppColors.of(context);
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      backgroundColor: colors.surfaceOverlay,
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (context, setSheet) {
-          final c = AppColors.of(context);
-          void done() {
-            setState(() => _adults = draft);
-            Navigator.of(sheetContext).pop();
-          }
-
-          return _sheetShell(
-            sheetContext,
-            title: tr('people_sheet_title'),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    BoardIconButton(
-                      key: const Key('people-minus'),
-                      icon: Icons.remove_rounded,
-                      label: tr('people'),
-                      onTap: draft > 1 ? () => setSheet(() => draft--) : null,
-                    ),
-                    SizedBox(
-                      width: 64,
-                      child: Text(
-                        '$draft',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontFamily: 'Inter',
-                          fontSize: 20,
-                          fontWeight: FontWeight.w600,
-                          color: c.onSurface,
-                          fontFeatures: tabular,
-                        ),
-                      ),
-                    ),
-                    BoardIconButton(
-                      key: const Key('people-plus'),
-                      icon: Icons.add_rounded,
-                      label: tr('people'),
-                      onTap: draft < 4 ? () => setSheet(() => draft++) : null,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: s4),
-                Text(
-                  peopleText(draft),
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontFamily: 'Inter',
-                    fontSize: 13,
-                    color: c.onSurfaceMuted,
-                  ),
-                ),
-                const SizedBox(height: s16),
-                BoardButton(
-                  key: const Key('slot-done'),
-                  label: tr('done'),
-                  onPressed: done,
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
+  Future<void> _pickTo() async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final picked = await _pickDate(context, _to);
+    if (picked == null || !mounted) return;
+    setState(() {
+      _to = picked;
+      if (picked.isBefore(_from)) {
+        var start = picked.subtract(const Duration(days: 4));
+        if (start.isBefore(today)) start = today;
+        _from = start;
+      }
+      _skipIntentWindow = true;
+    });
   }
 
   Future<void> _applyIdea(TripOption option) async {
     setState(() {
       if (option.originCity.isNotEmpty) _home.text = option.originCity;
-      _where.text = option.destination.city;
+      _whereMode = 'free';
+      _whereFree.text = option.destination.city;
+      _whereError = null;
       _from = option.depart;
       _to = option.ret;
       final n = option.nights.clamp(1, 7).toDouble();
@@ -1777,8 +1377,31 @@ class _SearchPageState extends State<SearchPage> with WidgetsBindingObserver {
 
   // ---------------------------------------------------------------- home
 
+  String get _whereLabel {
+    switch (_whereMode) {
+      case 'europe':
+        return tr('preset_europe');
+      case 'cheapest':
+        return tr('preset_cheapest');
+      default:
+        final text = _whereFree.text.trim();
+        return text.isEmpty ? tr('where_custom') : text;
+    }
+  }
+
+  String get _whereQueryText {
+    switch (_whereMode) {
+      case 'europe':
+        return tr('where_default');
+      case 'cheapest':
+        return lang == 'it' ? 'ovunque' : 'anywhere';
+      default:
+        return _whereFree.text.trim();
+    }
+  }
+
   String _summaryTitle() =>
-      tr('summary_from', [_home.text.trim(), _where.text.trim()]);
+      tr('summary_from', [_home.text.trim(), _whereLabel]);
 
   String _nightsShort() {
     final min = _nights.start.round();
@@ -1804,158 +1427,279 @@ class _SearchPageState extends State<SearchPage> with WidgetsBindingObserver {
     return (dayMonthLong(_from), dayMonthLong(_to));
   }
 
-  Widget _sentence(BuildContext context) {
+  void _toggleLodging(String kind) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      if (kind == 'any') {
+        _lodging = {'any'};
+        return;
+      }
+      if (_lodging.contains('any')) {
+        _lodging = {kind};
+        return;
+      }
+      if (_lodging.contains(kind)) {
+        if (_lodging.length > 1) {
+          _lodging = Set<String>.of(_lodging)..remove(kind);
+        }
+      } else {
+        _lodging = Set<String>.of(_lodging)..add(kind);
+      }
+    });
+  }
+
+  Widget _originSelector(BuildContext context) {
     final colors = AppColors.of(context);
-    final style = Theme.of(
-      context,
-    ).textTheme.titleLarge!.copyWith(color: colors.onSurface);
-    final helper = Theme.of(context).textTheme.labelSmall?.copyWith(
-      color: colors.onSurfaceFaint,
-      fontSize: 12.5,
-    );
-    WidgetSpan word(
-      String keyValue,
-      String text,
-      VoidCallback onTap,
-      Key key,
-    ) => WidgetSpan(
-      alignment: PlaceholderAlignment.baseline,
-      baseline: TextBaseline.alphabetic,
-      child: SlotWord(
-        key: key,
-        text: text,
-        style: style,
-        semanticsLabel: tr('change_slot', [text]),
-        onTap: onTap,
-      ),
-    );
-    return AnimatedSwitcher(
-      duration: MediaQuery.disableAnimationsOf(context)
-          ? Duration.zero
-          : motionFast,
-      child: Column(
-        key: ValueKey(
-          '$_from-$_to-${_home.text}-${_where.text}-${_nights.start}-${_nights.end}',
-        ),
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text.rich(
-            TextSpan(
-              style: style,
-              children: [
-                TextSpan(text: tr('sentence_home_prefix')),
-                word(
-                  'home',
-                  _home.text.trim(),
-                  _openHomeSlot,
-                  const Key('slot-home'),
-                ),
-                const TextSpan(text: ',\n'),
-                word(
-                  'where',
-                  _where.text.trim(),
-                  _openWhereSlot,
-                  const Key('slot-where'),
-                ),
-                const TextSpan(text: ',\n'),
-                word(
-                  'dates',
-                  rangeShort(_from, _to),
-                  _openWhenSlot,
-                  const Key('slot-dates'),
-                ),
-                const TextSpan(text: ', '),
-                word(
-                  'nights',
-                  _nightsShort(),
-                  _openNightsSlot,
-                  const Key('slot-nights'),
-                ),
-                const TextSpan(text: '.'),
-              ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FieldLabel(tr('leaving_from')),
+        TextField(
+          key: const Key('home-field'),
+          controller: _home,
+          textInputAction: TextInputAction.done,
+          style: TextStyle(
+            fontFamily: 'Inter',
+            fontSize: 16,
+            fontWeight: FontWeight.w500,
+            color: colors.onSurface,
+          ),
+          onChanged: (_) {
+            if (_homeError != null) setState(() => _homeError = null);
+          },
+          decoration: InputDecoration(
+            hintText: tr('leaving_hint'),
+            errorText: _homeError,
+            prefixIcon: Icon(
+              Icons.place_outlined,
+              size: 18,
+              color: colors.onSurfaceMuted,
             ),
           ),
-          const SizedBox(height: s8),
-          Text(tr('sentence_helper'), style: helper),
+        ),
+      ],
+    );
+  }
+
+  Widget _whereSelector(BuildContext context) {
+    final colors = AppColors.of(context);
+    Widget chip(String mode, String label) => BoardChip(
+      key: Key('where-$mode'),
+      label: label,
+      selected: _whereMode == mode,
+      onTap: () {
+        HapticFeedback.selectionClick();
+        setState(() {
+          _whereMode = mode;
+          _whereError = null;
+        });
+        if (mode == 'free') {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _whereFocus.requestFocus();
+          });
+        } else {
+          _whereFocus.unfocus();
+        }
+      },
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FieldLabel(tr('where_to')),
+        Wrap(
+          spacing: s8,
+          runSpacing: s8,
+          children: [
+            chip('europe', tr('preset_europe')),
+            chip('cheapest', tr('preset_cheapest')),
+            chip('free', tr('where_custom')),
+          ],
+        ),
+        if (_whereMode == 'free') ...[
+          const SizedBox(height: s12),
+          TextField(
+            key: const Key('where-field'),
+            controller: _whereFree,
+            focusNode: _whereFocus,
+            textInputAction: TextInputAction.done,
+            style: TextStyle(
+              fontFamily: 'Inter',
+              fontSize: 16,
+              fontWeight: FontWeight.w500,
+              color: colors.onSurface,
+            ),
+            onChanged: (_) {
+              if (_whereError != null) setState(() => _whereError = null);
+            },
+            decoration: InputDecoration(
+              hintText: tr('where_custom_hint'),
+              errorText: _whereError,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _whenSelector(BuildContext context) {
+    final colors = AppColors.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FieldLabel(tr('when')),
+        Row(
+          children: [
+            Expanded(
+              child: BoardDateButton(
+                key: const Key('date-from'),
+                label: tr('when_start'),
+                value: dayMonth(_from),
+                onTap: _pickFrom,
+              ),
+            ),
+            const SizedBox(width: s8),
+            Expanded(
+              child: BoardDateButton(
+                key: const Key('date-to'),
+                label: tr('when_return'),
+                value: dayMonth(_to),
+                onTap: _pickTo,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: s8),
+        Text(
+          tr('slot_when_note'),
+          style: TextStyle(
+            fontFamily: 'Inter',
+            fontSize: 12,
+            height: 1.35,
+            color: colors.onSurfaceFaint,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _stepperRow(
+    BuildContext context, {
+    required String label,
+    required Widget control,
+  }) {
+    final colors = AppColors.of(context);
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 56),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(
+                fontFamily: 'Inter',
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                color: colors.onSurface,
+                height: 1.25,
+              ),
+            ),
+          ),
+          control,
         ],
       ),
     );
   }
 
-  Widget _prefRow(BuildContext context) {
+  Widget _nightsRow(BuildContext context) {
+    final min = _nights.start.round();
+    final max = _nights.end.round();
+    void setNights(int n) {
+      final value = n.clamp(1, 7).toDouble();
+      setState(() => _nights = RangeValues(value, value));
+    }
+
+    return _stepperRow(
+      context,
+      label: tr('nights_range'),
+      control: BoardStepper(
+        valueLabel: _nightsShort(),
+        semanticsLabel: tr('nights_range'),
+        valueKey: const Key('nights-value'),
+        minusKey: const Key('nights-minus'),
+        plusKey: const Key('nights-plus'),
+        onMinus: min > 1
+            ? () {
+                HapticFeedback.selectionClick();
+                setNights(min - 1);
+              }
+            : null,
+        onPlus: max < 7
+            ? () {
+                HapticFeedback.selectionClick();
+                setNights(max + 1);
+              }
+            : null,
+      ),
+    );
+  }
+
+  Widget _peopleRow(BuildContext context) {
+    return _stepperRow(
+      context,
+      label: tr('people'),
+      control: BoardStepper(
+        valueLabel: peopleText(_adults),
+        semanticsLabel: tr('people'),
+        valueKey: const Key('people-value'),
+        minusKey: const Key('people-minus'),
+        plusKey: const Key('people-plus'),
+        onMinus: _adults > 1
+            ? () {
+                HapticFeedback.selectionClick();
+                setState(() => _adults--);
+              }
+            : null,
+        onPlus: _adults < 4
+            ? () {
+                HapticFeedback.selectionClick();
+                setState(() => _adults++);
+              }
+            : null,
+      ),
+    );
+  }
+
+  Widget _lodgingSelector(BuildContext context) {
     final colors = AppColors.of(context);
     const kinds = ['any', 'hostel', 'hotel', 'apartment'];
-    return Wrap(
-      spacing: 20,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final kind in kinds)
-          Builder(
-            builder: (context) {
-              final selected = kind == 'any'
-                  ? _lodging.contains('any')
-                  : _lodging.contains(kind);
-              final label = tr('sleep_$kind');
-              return Semantics(
-                selected: selected,
-                button: true,
-                label: label,
-                child: InkWell(
-                  key: Key('lodging-$kind'),
-                  borderRadius: BorderRadius.circular(4),
-                  onTap: () {
-                    HapticFeedback.selectionClick();
-                    setState(() => _lodging = {kind});
-                  },
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 48),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        vertical: 2,
-                        horizontal: 1,
-                      ),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        widthFactor: 1,
-                        child: IntrinsicWidth(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Text(
-                                label,
-                                style: TextStyle(
-                                  fontFamily: 'Inter',
-                                  fontSize: 14,
-                                  fontWeight: selected
-                                      ? FontWeight.w600
-                                      : FontWeight.w500,
-                                  letterSpacing: -0.07,
-                                  color: selected
-                                      ? colors.primary
-                                      : colors.onSurfaceMuted,
-                                  height: 1.25,
-                                ),
-                              ),
-                              const SizedBox(height: 5),
-                              Container(
-                                height: 2.5,
-                                decoration: BoxDecoration(
-                                  color: selected
-                                      ? colors.primary
-                                      : Colors.transparent,
-                                  borderRadius: BorderRadius.circular(rFull),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            },
+        FieldLabel(tr('sleep_in')),
+        Wrap(
+          spacing: s8,
+          runSpacing: s8,
+          children: [
+            for (final kind in kinds)
+              BoardChip(
+                key: Key('lodging-$kind'),
+                label: tr('sleep_$kind'),
+                selected: _lodging.contains(kind),
+                showCheck: true,
+                onTap: () => _toggleLodging(kind),
+              ),
+          ],
+        ),
+        const SizedBox(height: s8),
+        Text(
+          tr('sleep_hint'),
+          style: TextStyle(
+            fontFamily: 'Inter',
+            fontSize: 12,
+            height: 1.35,
+            color: colors.onSurfaceFaint,
           ),
+        ),
       ],
     );
   }
@@ -1970,85 +1714,25 @@ class _SearchPageState extends State<SearchPage> with WidgetsBindingObserver {
           BoardTopBar(onSettings: _openSettings),
           if (idea != null)
             _IdeaStrip(option: idea, onTap: () => _applyIdea(idea)),
-          const SizedBox(height: 26),
+          const SizedBox(height: s24),
           Kicker(tr('trip_kicker')),
           const SizedBox(height: s12),
-          _sentence(context),
-          const Spacer(),
-          const SizedBox(height: s24),
+          _originSelector(context),
+          const SizedBox(height: s16),
+          _whereSelector(context),
+          const SizedBox(height: s16),
+          _whenSelector(context),
+          const SizedBox(height: s12),
+          Divider(color: colors.outlineVariant, height: 1),
+          const SizedBox(height: s4),
+          _nightsRow(context),
+          _peopleRow(context),
+          const SizedBox(height: s8),
+          Divider(color: colors.outlineVariant, height: 1),
+          const SizedBox(height: s16),
           Kicker(tr('how_you_travel')),
-          const SizedBox(height: s8),
-          Text(
-            tr('sleep_in'),
-            style: TextStyle(
-              fontFamily: 'Inter',
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-              letterSpacing: 0.12,
-              color: colors.onSurfaceFaint,
-            ),
-          ),
-          const SizedBox(height: s2),
-          _prefRow(context),
-          const SizedBox(height: s8),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  tr('people'),
-                  style: TextStyle(
-                    fontFamily: 'Inter',
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    letterSpacing: 0.12,
-                    color: colors.onSurfaceFaint,
-                  ),
-                ),
-              ),
-              Semantics(
-                button: true,
-                label: '${tr('people')}: ${peopleText(_adults)}',
-                child: InkWell(
-                  key: const Key('people-slot'),
-                  borderRadius: BorderRadius.circular(rS),
-                  onTap: _openPeopleSlot,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      minHeight: 48,
-                      minWidth: 48,
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 4,
-                        vertical: 10,
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            peopleText(_adults),
-                            style: TextStyle(
-                              fontFamily: 'Inter',
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: colors.onSurface,
-                              fontFeatures: tabular,
-                            ),
-                          ),
-                          const SizedBox(width: s4),
-                          Icon(
-                            Icons.chevron_right_rounded,
-                            size: 16,
-                            color: colors.onSurfaceFaint,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
+          const SizedBox(height: s12),
+          _lodgingSelector(context),
           const SizedBox(height: s12),
           RichSwitchRow(
             title: tr('rich'),
@@ -2060,7 +1744,7 @@ class _SearchPageState extends State<SearchPage> with WidgetsBindingObserver {
               setState(() => _rich = value);
             },
           ),
-          const SizedBox(height: 40),
+          const SizedBox(height: s24),
           BoardButton(
             key: const Key('find-button'),
             icon: Icons.flight_takeoff_rounded,
@@ -2348,19 +2032,10 @@ class _SearchPageState extends State<SearchPage> with WidgetsBindingObserver {
 
   // -------------------------------------------------------- empty / error
 
-  bool get _isEuropeText {
-    final value = _where.text.trim().toLowerCase();
-    return value == 'in europa' ||
-        value == 'in europe' ||
-        value == 'anywhere in europe' ||
-        value == 'europa' ||
-        value == 'europe' ||
-        value == tr('where_default').toLowerCase();
-  }
-
   Future<void> _searchEurope() async {
     setState(() {
-      _where.text = tr('where_default');
+      _whereMode = 'europe';
+      _whereError = null;
       _dropBudget = false;
       _skipIntentWindow = true;
     });
@@ -2376,7 +2051,7 @@ class _SearchPageState extends State<SearchPage> with WidgetsBindingObserver {
     final budget = _lastBudget;
     final intent = _lastIntent;
     final (fromLong, toLong) = _longFromTo();
-    final area = _where.text.trim();
+    final area = _whereLabel;
     final body = budget != null
         ? tr('empty_body', [
             area,
@@ -2425,7 +2100,7 @@ class _SearchPageState extends State<SearchPage> with WidgetsBindingObserver {
     final zone =
         intent != null &&
         (intent.countries.isNotEmpty || intent.tags.isNotEmpty);
-    if (zone && !_isEuropeText) {
+    if (zone && _whereMode != 'europe') {
       final last = _lastGood;
       final sub = last.isNotEmpty
           ? tr('fix_broaden_sub', [

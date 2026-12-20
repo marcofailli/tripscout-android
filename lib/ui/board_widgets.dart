@@ -1891,7 +1891,7 @@ class SummaryRow extends StatelessWidget {
   }
 }
 
-/// Etichetta di campo sopra un input (Impostazioni).
+/// Etichetta di campo sopra un input (Impostazioni e ricerca).
 class FieldLabel extends StatelessWidget {
   const FieldLabel(this.text, {super.key});
 
@@ -1909,6 +1909,264 @@ class FieldLabel extends StatelessWidget {
           fontSize: 12.5,
           fontWeight: FontWeight.w600,
           color: colors.onSurfaceMuted,
+        ),
+      ),
+    );
+  }
+}
+
+/// Chip selezionabile: scelta singola (Dove) o multipla (Dove dormire).
+class BoardChip extends StatelessWidget {
+  const BoardChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.showCheck = false,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  final bool showCheck;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: Material(
+        color: selected ? colors.primaryContainer : colors.surfaceRaised,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(rL),
+          side: BorderSide(
+            color: selected ? colors.primary : colors.outline,
+            width: selected ? 1.5 : 1,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (showCheck && selected) ...[
+                    Icon(
+                      Icons.check_rounded,
+                      size: 16,
+                      color: colors.onPrimaryContainer,
+                    ),
+                    const SizedBox(width: 6),
+                  ],
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 14,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                      color: selected
+                          ? colors.onPrimaryContainer
+                          : colors.onSurface,
+                      height: 1.2,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Pulsante-data: etichetta breve in alto e giorno in basso.
+class BoardDateButton extends StatelessWidget {
+  const BoardDateButton({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.onTap,
+    this.icon = Icons.calendar_today_rounded,
+  });
+
+  final String label;
+  final String value;
+  final VoidCallback onTap;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    return Semantics(
+      button: true,
+      label: '$label: $value',
+      child: Material(
+        color: colors.surfaceRaised,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(rM),
+          side: BorderSide(color: colors.outline),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 56),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          label,
+                          style: TextStyle(
+                            fontFamily: 'Inter',
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                            color: colors.onSurfaceMuted,
+                            height: 1.2,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          value,
+                          style: TextStyle(
+                            fontFamily: 'Inter',
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                            color: colors.onSurface,
+                            fontFeatures: tabular,
+                            height: 1.2,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(icon, size: 18, color: colors.onSurfaceMuted),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Selettore numerico con meno / più (Notti, Persone).
+class BoardStepper extends StatelessWidget {
+  const BoardStepper({
+    super.key,
+    required this.valueLabel,
+    required this.semanticsLabel,
+    this.minusKey,
+    this.plusKey,
+    this.valueKey,
+    this.onMinus,
+    this.onPlus,
+    this.valueWidth = 88,
+  });
+
+  final String valueLabel;
+  final String semanticsLabel;
+  final Key? minusKey;
+  final Key? plusKey;
+  final Key? valueKey;
+  final VoidCallback? onMinus;
+  final VoidCallback? onPlus;
+  final double valueWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _StepperButton(
+          key: minusKey,
+          icon: Icons.remove_rounded,
+          label: tr('less'),
+          onTap: onMinus,
+        ),
+        SizedBox(
+          width: valueWidth,
+          child: Semantics(
+            label: semanticsLabel,
+            child: Text(
+              valueLabel,
+              key: valueKey,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontFamily: 'Inter',
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                color: colors.onSurface,
+                fontFeatures: tabular,
+                height: 1.2,
+              ),
+            ),
+          ),
+        ),
+        _StepperButton(
+          key: plusKey,
+          icon: Icons.add_rounded,
+          label: tr('more'),
+          onTap: onPlus,
+        ),
+      ],
+    );
+  }
+}
+
+class _StepperButton extends StatelessWidget {
+  const _StepperButton({
+    super.key,
+    required this.icon,
+    required this.label,
+    this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    final enabled = onTap != null;
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: label,
+      child: Material(
+        color: colors.surfaceRaised,
+        shape: CircleBorder(
+          side: BorderSide(
+            color: enabled ? colors.outline : colors.outlineVariant,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: SizedBox(
+            width: 48,
+            height: 48,
+            child: Icon(
+              icon,
+              size: 20,
+              color: enabled ? colors.onSurface : colors.onSurfaceFaint,
+            ),
+          ),
         ),
       ),
     );

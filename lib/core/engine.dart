@@ -162,6 +162,7 @@ class Query {
     this.googleChecks = 6,
     this.googleGapCities = 6,
     this.webCities = 3,
+    this.webCitiesBlocked = 8,
     this.sweepCities = 6,
     this.top = 10,
     this.datePairsPerCity = 2,
@@ -196,6 +197,10 @@ class Query {
   /// Zero = solo Google Hotels.
   final int webCities;
 
+  /// Quante citta' passare alla WebView quando Google Hotels e' bloccato:
+  /// Booking/Airbnb riempiono lo stesso il tabellone invece di lasciarlo vuoto.
+  final int webCitiesBlocked;
+
   /// Quante destinazioni (a rotazione) della rete dell'aeroporto "scoperto"
   /// chiedere a Google in una ricerca. Ognuna costa due richieste.
   final int sweepCities;
@@ -216,6 +221,13 @@ class SearchStats {
   int fareRequests = 0;
   int hotelRequests = 0;
   int hotelBlocked = 0;
+
+  /// Ogni risposta bloccata vista, comprese quelle recuperate col retry.
+  int hotelBlockedTotal = 0;
+
+  /// true quando i blocchi consecutivi hanno aperto il circuit breaker:
+  /// per questo giro non si chiama piu' Google Hotels.
+  bool hotelCircuitOpen = false;
   int googleChecks = 0;
   int googleWins = 0;
   int googleGaps = 0;
@@ -247,6 +259,8 @@ class SearchStats {
     'web_stays': webStays,
     'web_wins': webWins,
     'hotel_blocked': hotelBlocked,
+    'hotel_blocked_total': hotelBlockedTotal,
+    'hotel_circuit_open': hotelCircuitOpen,
     'hotel_streak': hotelStreak,
     'hotel_records': hotelRecords,
     'hotel_dropped_other_dates': hotelDroppedOtherDates,
@@ -309,6 +323,10 @@ class Engine {
     this.concurrency = 3,
     this.hotelConcurrency = 1,
     this.googleInterval = const Duration(milliseconds: 1200),
+    this.hotelInterval = const Duration(milliseconds: 1800),
+    this.hotelRetries = 2,
+    this.hotelRetryBase = const Duration(seconds: 2),
+    this.hotelCircuitThreshold = 3,
     this.onProgress,
     this.disk,
     this.web,
@@ -334,9 +352,22 @@ class Engine {
   /// -> 12 strutture su 12). Il default resta quindi seriale.
   final int hotelConcurrency;
 
-  /// Distanza minima fra due richieste a Google: sotto questa soglia Google
-  /// comincia a rispondere con pagine da ~500 byte che non contengono nulla.
+  /// Distanza minima fra due richieste a Google Flights: sotto questa soglia
+  /// Google comincia a rispondere con pagine da ~500 byte che non contengono nulla.
   final Duration googleInterval;
+
+  /// Distanza minima fra due richieste a Google Hotels (1,8 s): Google
+  /// risponde 302 verso `/sorry/index` se lo si martella.
+  final Duration hotelInterval;
+
+  /// Quanti retry fare quando Google Hotels risponde con la pagina di blocco.
+  final int hotelRetries;
+
+  /// Base del backoff esponenziale (con jitter) fra i retry di un blocco.
+  final Duration hotelRetryBase;
+
+  /// Blocchi consecutivi di citta' diverse che aprono il circuit breaker.
+  final int hotelCircuitThreshold;
 
   /// Avanzamento leggibile, per la UI: "rooms 3/10 · Budapest".
   final void Function(String stage)? onProgress;
@@ -353,6 +384,88 @@ class Engine {
   final DiskCache? disk;
 
   final Map<String, DateTime> _lastByHost = {};
+  final math.Random _random = math.Random();
+  DateTime? _lastRefresh;
+
+  /// Attesa esponenziale con jitter (0-50%) fra due tentativi sullo stesso
+  /// hotel. Base zero (test) = nessuna attesa.
+  Duration _hotelBackoff(int attempt) {
+    final base = hotelRetryBase.inMilliseconds;
+    if (base <= 0) return Duration.zero;
+    final exponent = base * (1 << attempt);
+    final jitter = _random.nextInt(exponent ~/ 2 + 1);
+    return Duration(milliseconds: exponent + jitter);
+  }
+
+  /// Prova a rinfrescare la sessione Google prima di ritentare una richiesta
+  /// bloccata. Best-effort e breve: un GET non deve rallentare la ricerca, e
+  /// non serve ripeterlo a ogni retry.
+  Future<void> _refreshGoogleSession() async {
+    final now = DateTime.now();
+    final last = _lastRefresh;
+    if (last != null && now.difference(last) < const Duration(seconds: 20)) {
+      return;
+    }
+    _lastRefresh = now;
+    try {
+      await get(Uri.parse(searchReferer)).timeout(const Duration(seconds: 3));
+    } catch (_) {
+      // il rinfresco e' un aiuto, non un requisito
+    }
+  }
+
+  /// Una richiesta hotel con pacing, retry sul blocco (backoff + jitter) e
+  /// rinfresco sessione. null = bloccata o fallita, da trattare come
+  /// transitoria (mai come "nessun alloggio").
+  Future<String?> _requestHotel(
+    String city,
+    DateTime checkIn,
+    DateTime checkOut,
+    Query query,
+    SearchStats stats, {
+    required bool apartmentsOnly,
+  }) async {
+    final (url, body) = buildHotelRequest(
+      city,
+      checkIn,
+      checkOut,
+      adults: query.adults,
+      rooms: query.rooms,
+      entireHome: apartmentsOnly,
+    );
+    for (var attempt = 0; attempt <= hotelRetries; attempt++) {
+      try {
+        final text = await _guarded(
+          () => post(url, body, requestHeaders),
+          stats,
+          host: 'google',
+          interval: hotelInterval,
+        );
+        stats.hotelRequests++;
+        if (!isBlockedHotelResponse(text)) return text;
+        stats.hotelBlockedTotal++;
+        if (attempt < hotelRetries) {
+          stats.retries++;
+          await Future<void>.delayed(_hotelBackoff(attempt));
+          if (attempt == 0) await _refreshGoogleSession();
+          continue;
+        }
+        stats.hotelBlocked++;
+        stats.hotelStreak++;
+        if (stats.hotelStreak >= hotelCircuitThreshold) {
+          stats.hotelCircuitOpen = true;
+        }
+        stats.errors.add(
+          'hotel $city: Google ha risposto ${text.length} byte (bloccato)',
+        );
+        return null;
+      } catch (error) {
+        stats.errors.add('hotel $city: $error');
+        return null;
+      }
+    }
+    return null;
+  }
 
   /// Retry con backoff e limite di frequenza **per host**: Google e Ryanair non
   /// si rallentano a vicenda, e un errore su una citta' non ferma la ricerca.
@@ -812,6 +925,10 @@ class Engine {
     });
     stats.priced = priced.length;
     priced.sort((a, b) => a.total.compareTo(b.total));
+    if (stats.hotelBlockedTotal > 0 &&
+        !stats.notes.contains('hotels blocked by Google')) {
+      stats.notes.add('hotels blocked by Google');
+    }
     if (priced.isEmpty) {
       stats.notes.add(
         stats.hotelBlocked > 0
@@ -847,87 +964,73 @@ class Engine {
         stats.errors.add('cache ${candidate.destination.city}: $error');
       }
     }
+    var googleBlocked = false;
     if (search == null) {
       // Tre blocchi consecutivi = Google ha chiuso la porta per questa sessione:
       // meglio fermarsi e dirlo che continuare a chiedere a vuoto.
-      if (stats.hotelStreak >= 3) {
+      if (stats.hotelStreak >= hotelCircuitThreshold) {
+        stats.hotelCircuitOpen = true;
         stats.notes.add(
           'hotel ${candidate.destination.city}: saltato, Google sta bloccando le richieste',
         );
-        return null;
-      }
-      try {
+        googleBlocked = true;
+      } else {
         final apartmentsOnly =
             query.lodging.contains('apartment') && query.lodging.length == 1;
-        final (url, body) = buildHotelRequest(
-          candidate.destination.city,
-          candidate.depart,
-          candidate.ret,
-          adults: query.adults,
-          rooms: query.rooms,
-          entireHome: apartmentsOnly,
-        );
-        var text = await _guarded(
-          () => post(url, body, requestHeaders),
-          stats,
-          host: 'google',
-          interval: googleInterval,
-        );
-        stats.hotelRequests++;
-        if (text.length < 2000 && !text.contains('wrb.fr')) {
-          // pagina di blocco (una risposta valida, anche senza risultati,
-          // contiene sempre i chunk `wrb.fr`): una pausa e un secondo tentativo
-          await Future<void>.delayed(
-            Duration(seconds: 3 + 2 * stats.hotelStreak),
-          );
-          text = await _guarded(
-            () => post(url, body, requestHeaders),
+        try {
+          final text = await _requestHotel(
+            candidate.destination.city,
+            candidate.depart,
+            candidate.ret,
+            query,
             stats,
-            host: 'google',
-            interval: googleInterval,
+            apartmentsOnly: apartmentsOnly,
           );
-          stats.hotelRequests++;
-          if (text.length < 2000 && !text.contains('wrb.fr')) {
-            stats.hotelBlocked++;
-            stats.hotelStreak++;
-            stats.errors.add(
-              'hotel ${candidate.destination.city}: Google ha risposto ${text.length} byte (bloccato)',
+          if (text == null) {
+            googleBlocked = true;
+          } else {
+            search = parseStays(
+              text,
+              checkIn: candidate.depart,
+              checkOut: candidate.ret,
+              rentalsMode: apartmentsOnly,
             );
-            return null;
+            if (search.blocked) {
+              stats.hotelBlockedTotal++;
+              stats.hotelBlocked++;
+              stats.hotelStreak++;
+              if (stats.hotelStreak >= hotelCircuitThreshold) {
+                stats.hotelCircuitOpen = true;
+              }
+              stats.errors.add(
+                'hotel ${candidate.destination.city}: Google ha risposto con un blocco (unusual traffic)',
+              );
+              googleBlocked = true;
+              search = null;
+            } else {
+              stats.hotelStreak = 0;
+              if (search.records == 0) {
+                stats.errors.add(
+                  'hotel ${candidate.destination.city} ${isoDate(candidate.depart)}: pagina senza strutture (${text.length} byte)',
+                );
+              }
+              hotelCache.put(key, search);
+              await disk?.put(key, search.toJson());
+              stats.hotelRecords += search.records;
+              stats.hotelDroppedOtherDates += search.droppedOtherDates;
+            }
           }
+        } catch (error) {
+          stats.errors.add('hotel ${candidate.destination.city}: $error');
+          googleBlocked = true;
         }
-        search = parseStays(
-          text,
-          checkIn: candidate.depart,
-          checkOut: candidate.ret,
-          rentalsMode: apartmentsOnly,
-        );
-        if (search.blocked) {
-          stats.hotelBlocked++;
-          stats.hotelStreak++;
-          stats.errors.add(
-            'hotel ${candidate.destination.city}: Google ha risposto con un blocco (unusual traffic)',
-          );
-          return null;
-        }
-        stats.hotelStreak = 0;
-        if (search.records == 0) {
-          stats.errors.add(
-            'hotel ${candidate.destination.city} ${isoDate(candidate.depart)}: pagina senza strutture (${text.length} byte)',
-          );
-        }
-        hotelCache.put(key, search);
-        await disk?.put(key, search.toJson());
-        stats.hotelRecords += search.records;
-        stats.hotelDroppedOtherDates += search.droppedOtherDates;
-      } catch (error) {
-        stats.errors.add('hotel ${candidate.destination.city}: $error');
-        return null;
       }
     } else {
       stats.cacheHits++;
     }
-    var stays = search.stays.where((s) => s.usable).toList();
+    var stays = search == null
+        ? <Stay>[]
+        : search.stays.where((s) => s.usable).toList();
     if (!query.lodging.contains('any')) {
       stays = stays.where((s) => query.lodging.contains(s.kind)).toList();
     }
@@ -937,10 +1040,17 @@ class Engine {
 
     // 3.5 Booking e Airbnb, per le prime citta' della lista: passano da un
     //     browser vero (WebView), che e' l'unico modo per farli rispondere.
+    //     Se Google Hotels e' bloccato si allarga il numero di citta' coperte
+    //     via WebView, cosi' il tabellone si riempie lo stesso.
     final web = this.web;
+    final webLimit =
+        (googleBlocked || stats.hotelBlockedTotal > 0) && query.webCities > 0
+        ? math.max(query.webCities, query.webCitiesBlocked)
+        : query.webCities;
     if (web != null &&
         query.webCities > 0 &&
-        stats.webCalls < query.webCities) {
+        webLimit > 0 &&
+        stats.webCalls < webLimit) {
       stats.webCalls++;
       try {
         onProgress?.call('Booking & Airbnb · ${candidate.destination.city}');
@@ -974,9 +1084,11 @@ class Engine {
     }
 
     if (stays.isEmpty) {
-      stats.notes.add(
-        'nessuna camera per ${candidate.destination.city} ${isoDate(candidate.depart)}',
-      );
+      if (!googleBlocked) {
+        stats.notes.add(
+          'nessuna camera per ${candidate.destination.city} ${isoDate(candidate.depart)}',
+        );
+      }
       return null;
     }
     stays.sort((a, b) => (a.totalPrice ?? 0).compareTo(b.totalPrice ?? 0));

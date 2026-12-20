@@ -89,6 +89,7 @@ Future<void> main(List<String> args) async {
     windowEnd: today.add(const Duration(days: 40)),
     nightsMin: intent.nightsMin ?? 2,
     nightsMax: intent.nightsMax ?? 4,
+    lodging: {Platform.environment['SMOKE_LODGING'] ?? 'any'},
     maxHotelLookups: 10,
     googleChecks: 6,
     top: 10,

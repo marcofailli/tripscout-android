@@ -436,6 +436,17 @@ void _collect(dynamic obj, List<List> found) {
   }
 }
 
+/// Riconosce la risposta di blocco/anti-bot di Google Hotels: il 302 verso
+/// `/sorry/index` (corpo di ~500 byte), la pagina "unusual traffic" oppure una
+/// risposta troppo corta per contenere i chunk `wrb.fr`.
+bool isBlockedHotelResponse(String text) {
+  final lower = text.toLowerCase();
+  if (lower.contains('unusual traffic') || lower.contains('/sorry/')) {
+    return true;
+  }
+  return text.length < 2000 && !text.contains('wrb.fr');
+}
+
 /// Estrae le strutture da una risposta, scartando le citazioni con altre date.
 StaySearch parseStays(
   String text, {
@@ -444,8 +455,7 @@ StaySearch parseStays(
   DateTime? checkIn,
   DateTime? checkOut,
 }) {
-  if (text.toLowerCase().contains('unusual traffic') ||
-      text.contains('/sorry/')) {
+  if (isBlockedHotelResponse(text)) {
     return StaySearch(const [], blocked: true);
   }
   final records = <List>[];

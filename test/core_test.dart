@@ -118,6 +118,36 @@ void main() {
     });
   });
 
+  group('risposta di blocco di Google Hotels', () {
+    String blockedHtml() {
+      const html =
+          '<HTML><HEAD><meta http-equiv="content-type" content="text/html;charset=utf-8">\n'
+          '<TITLE>302 Moved</TITLE></HEAD><BODY>\n<H1>302 Moved</H1>\n'
+          'The document has moved\n'
+          '<A HREF="https://www.google.com/sorry/index?continue=https://www.google.com/_/TravelFrontendUi/data/batchexecute">here</A>.\n'
+          '</BODY></HTML>';
+      final pad = 507 - html.length;
+      return pad > 0 ? '$html${' ' * pad}' : html;
+    }
+
+    test('il 302 verso /sorry/index e un blocco, non zero risultati', () {
+      final body = blockedHtml();
+      expect(body.length, 507);
+      expect(isBlockedHotelResponse(body), isTrue);
+      final result = parseStays(
+        body,
+        checkIn: DateTime(2027, 3, 10),
+        checkOut: DateTime(2027, 3, 14),
+      );
+      expect(result.blocked, isTrue);
+      expect(result.stays, isEmpty);
+    });
+
+    test('un payload valido corto non viene scambiato per un blocco', () {
+      expect(isBlockedHotelResponse('[["wrb.fr",null,"[]"]]'), isFalse);
+    });
+  });
+
   group('cache degli hotel', () {
     test('una struttura sopravvive al giro su disco', () {
       final original = StaySearch([

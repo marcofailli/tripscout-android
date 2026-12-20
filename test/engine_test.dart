@@ -61,6 +61,42 @@ String _faresJson({String origin = 'PSA'}) {
   });
 }
 
+String _blockedResponse() {
+  const html =
+      '<HTML><HEAD><meta http-equiv="content-type" content="text/html;charset=utf-8">\n'
+      '<TITLE>302 Moved</TITLE></HEAD><BODY>\n<H1>302 Moved</H1>\n'
+      'The document has moved\n'
+      '<A HREF="https://www.google.com/sorry/index?continue=https://www.google.com/_/TravelFrontendUi/data/batchexecute">here</A>.\n'
+      '</BODY></HTML>';
+  final pad = 507 - html.length;
+  return pad > 0 ? '$html${' ' * pad}' : html;
+}
+
+String _faresJsonFor(List<String> codes, {String origin = 'PSA'}) {
+  Map<String, dynamic> trip(String to, double price) => {
+        'outbound': {
+          'departureAirport': {'iataCode': origin},
+          'arrivalAirport': {'iataCode': to},
+          'departureDate': '2026-12-11T07:10:00',
+          'price': {'value': price / 2, 'currencyCode': 'EUR'},
+        },
+        'inbound': {
+          'departureAirport': {'iataCode': to},
+          'arrivalAirport': {'iataCode': origin},
+          'departureDate': '2026-12-14T19:40:00',
+          'price': {'value': price / 2, 'currencyCode': 'EUR'},
+        },
+        'summary': {
+          'price': {'value': price, 'currencyCode': 'EUR'},
+        },
+      };
+  return jsonEncode({
+    'fares': [
+      for (var i = 0; i < codes.length; i++) trip(codes[i], 40.0 + i * 5),
+    ]
+  });
+}
+
 String _hotelPayload({
   required String name,
   required List<int> start,
@@ -213,9 +249,11 @@ void main() {
     final engine = Engine(
       airports: _table(),
       get: (uri) async => _faresJson(),
-      post: (uri, body, headers) async => '<html>blocked</html>',
+      post: (uri, body, headers) async => _blockedResponse(),
       minInterval: Duration.zero,
       googleInterval: Duration.zero,
+      hotelInterval: Duration.zero,
+      hotelRetryBase: Duration.zero,
     );
     final result = await engine.search(Query(
       homeLabel: 'Prato',
@@ -229,7 +267,141 @@ void main() {
     ));
     expect(result.options, isEmpty);
     expect(result.stats.hotelBlocked, greaterThan(0));
+    expect(result.stats.hotelBlockedTotal, greaterThan(0));
     expect(result.stats.errors.any((e) => e.contains('bloccato')), isTrue);
+    expect(result.stats.notes, contains('hotels blocked by Google'));
+  });
+
+  test('un blocco temporaneo si recupera col retry e rinfresca la sessione', () async {
+    var postCalls = 0;
+    final refreshed = <Uri>[];
+    final engine = Engine(
+      airports: _table(),
+      get: (uri) async {
+        if (uri.toString().contains('/travel/search')) refreshed.add(uri);
+        return _faresJson();
+      },
+      post: (uri, body, headers) async {
+        postCalls++;
+        if (postCalls == 1) return _blockedResponse();
+        return _hotelPayload(
+            name: 'Hostel PULSE',
+            start: [2026, 12, 11],
+            end: [2026, 12, 14],
+            nights: 3,
+            total: 150);
+      },
+      minInterval: Duration.zero,
+      googleInterval: Duration.zero,
+      hotelInterval: Duration.zero,
+      hotelRetryBase: Duration.zero,
+    );
+    final result = await engine.search(Query(
+      homeLabel: 'Prato',
+      lat: 43.8777,
+      lon: 11.0969,
+      destinations: const [
+        Destination(city: 'Budapest', airports: ['BUD'], country: 'HU', transfer: 7),
+      ],
+      windowStart: DateTime(2026, 12, 9),
+      windowEnd: DateTime(2026, 12, 16),
+      nightsMin: 3,
+      nightsMax: 3,
+      top: 5,
+    ));
+    expect(postCalls, 2);
+    expect(result.options, hasLength(1));
+    expect(result.options.first.stayName, 'Hostel PULSE');
+    expect(result.stats.hotelBlockedTotal, 1);
+    expect(result.stats.hotelBlocked, 0);
+    expect(result.stats.retries, greaterThan(0));
+    expect(refreshed, isNotEmpty);
+    expect(result.stats.notes, contains('hotels blocked by Google'));
+  });
+
+  test('blocco persistente: contatore, nessuna eccezione e circuit breaker', () async {
+    var postCalls = 0;
+    final engine = Engine(
+      airports: _table(),
+      get: (uri) async => _faresJsonFor(['BUD', 'PRG', 'VIE', 'BCN']),
+      post: (uri, body, headers) async {
+        postCalls++;
+        return _blockedResponse();
+      },
+      minInterval: Duration.zero,
+      googleInterval: Duration.zero,
+      hotelInterval: Duration.zero,
+      hotelRetryBase: Duration.zero,
+    );
+    final result = await engine.search(Query(
+      homeLabel: 'Prato',
+      lat: 43.8777,
+      lon: 11.0969,
+      destinations: const [
+        Destination(city: 'Budapest', airports: ['BUD']),
+        Destination(city: 'Prague', airports: ['PRG']),
+        Destination(city: 'Vienna', airports: ['VIE']),
+        Destination(city: 'Barcelona', airports: ['BCN']),
+      ],
+      windowStart: DateTime(2026, 12, 9),
+      windowEnd: DateTime(2026, 12, 16),
+      nightsMin: 3,
+      nightsMax: 3,
+      top: 5,
+    ));
+    expect(result.options, isEmpty);
+    expect(result.stats.hotelBlockedTotal, 9); // 3 citta' x 3 tentativi
+    expect(result.stats.hotelBlocked, 3);
+    expect(result.stats.hotelCircuitOpen, isTrue);
+    expect(postCalls, 9); // la quarta citta' non chiama piu' Google
+    expect(result.stats.errors.any((e) => e.contains('bloccato')), isTrue);
+    expect(result.stats.notes, contains('hotels blocked by Google'));
+    expect(
+      result.stats.notes.any((n) => n.contains('nessuna camera')),
+      isFalse,
+      reason: 'un blocco e transitorio, non assenza di alloggi',
+    );
+  });
+
+  test('con la WebView il blocco allarga le citta coperte da Booking/Airbnb', () async {
+    final web = _FakeWeb(
+      booking: jsonEncode([
+        {'name': 'Cheap Hostel', 'price': '€ 45', 'score': ''},
+      ]),
+    );
+    final engine = Engine(
+      airports: _table(),
+      get: (uri) async => _faresJsonFor(['BUD', 'PRG', 'VIE', 'BCN']),
+      post: (uri, body, headers) async => _blockedResponse(),
+      minInterval: Duration.zero,
+      googleInterval: Duration.zero,
+      hotelInterval: Duration.zero,
+      hotelRetryBase: Duration.zero,
+      web: WebLodging(web),
+    );
+    final result = await engine.search(Query(
+      homeLabel: 'Prato',
+      lat: 43.8777,
+      lon: 11.0969,
+      destinations: const [
+        Destination(city: 'Budapest', airports: ['BUD']),
+        Destination(city: 'Prague', airports: ['PRG']),
+        Destination(city: 'Vienna', airports: ['VIE']),
+        Destination(city: 'Barcelona', airports: ['BCN']),
+      ],
+      windowStart: DateTime(2026, 12, 9),
+      windowEnd: DateTime(2026, 12, 16),
+      nightsMin: 3,
+      nightsMax: 3,
+      webCities: 1,
+      webCitiesBlocked: 3,
+      top: 5,
+    ));
+    expect(result.stats.hotelCircuitOpen, isTrue);
+    expect(result.stats.hotelBlockedTotal, greaterThan(0));
+    expect(result.stats.webCalls, 3); // da 1 a 3 citta' via WebView
+    expect(result.options, hasLength(3));
+    expect(result.options.every((o) => o.staySource == 'booking'), isTrue);
   });
 
   test('senza tariffe il motore lo dice, non inventa', () async {
